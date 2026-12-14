@@ -104,3 +104,12 @@ class ChessTests(TestCase):
         r=self.post("new",{"mode":"local","seconds":300,"increment":3}).json()
         r=self.post("room/"+r["id"]+"/move",{"move":"e2e4","ply":0}).json()
         self.assertGreater(r["white_ms"],300000)
+
+    def test_analysis_classifier(self):
+        from .analysis import classify
+        self.assertEqual(classify(0,80,80,True,False,False),"Best")
+        self.assertEqual(classify(250,150,-100,False,False,False),"Blunder")
+        self.assertEqual(classify(99900,100000,100,False,False,False),"Missed")
+    def test_analysis_unfinished_game_is_private(self):
+        r=self.post("new",{"mode":"local","seconds":0}).json()
+        self.assertEqual(self.post("room/"+r["id"]+"/analysis/move",{"ply":1}).status_code,404)

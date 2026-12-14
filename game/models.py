@@ -72,3 +72,11 @@ class PuzzleResult(models.Model):
     solved = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["profile","puzzle"],name="unique_puzzle_result")]
+
+class MoveAnalysis(models.Model):
+    room = models.ForeignKey(Room,on_delete=models.CASCADE)
+    ply = models.PositiveIntegerField()
+    data = models.JSONField(default=dict)
+    created = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["room","ply"],name="unique_move_analysis")]
