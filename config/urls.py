@@ -1,6 +1,6 @@
 from django.urls import path
 
-from game import social, views
+from game import social, tournaments, views
 
 urlpatterns = [
     path("", views.home),
@@ -24,6 +24,8 @@ urlpatterns = [
     path("api/block", social.block),
     path("api/notifications", social.notifications),
     path("api/leaders", social.leaders),
+    path("api/tournaments", tournaments.tournaments),
+    path("api/tournaments/<uuid:code>", tournaments.tournament),
     path("api/lessons", social.lessons),
     path("api/lessons/<slug:key>/move", social.lesson_move),
 ]

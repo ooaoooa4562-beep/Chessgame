@@ -8,7 +8,7 @@ from django.utils import timezone
 from . import engine, events, rules
 from .access import allow_view, blocked
 from .api import Problem, need, number
-from .models import Profile, Room
+from .models import Profile, Room, Tournament
 from .rewards import record
 from .security import cached
 
@@ -41,12 +41,13 @@ def finish(r, b, result, ending, now):
         return
     r.white_ms, r.black_ms = rules.clock(r, b, now)
     r.result, r.ending, r.finished, r.draw_by = result, ending, now, ""
+    event = Tournament.objects.select_for_update().get(pk=r.event_id) if r.event_id else None
     store(r, b)
     record(r, b)
     if r.event_id:
         from .tournaments import scored
 
-        scored(r)
+        scored(event)
 
 
 def tick(r, b, now):

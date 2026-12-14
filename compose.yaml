@@ -1,0 +1,43 @@
+# Local stack. Only the web app is published to the host.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: nex
+      POSTGRES_PASSWORD: ${NEX_DB_PASS:?set NEX_DB_PASS to a local random hex value}
+      POSTGRES_DB: nex
+    volumes:
+      - nex_local:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nex"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  web:
+    image: nex-chess:2-test
+    build: .
+    ports:
+      - "127.0.0.1:${NEX_PORT:-10000}:10000"
+    environment:
+      DATABASE_URL: postgresql://nex:${NEX_DB_PASS}@db:5432/nex
+      REDIS_URL: redis://redis:6379/0
+      DEBUG: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:10000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 16
+volumes:
+  nex_local:
