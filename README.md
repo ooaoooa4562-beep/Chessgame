@@ -18,3 +18,6 @@ Nine bot difficulty presets: levels 7/8/9 are Кошмар, Непредсказ
 
 ## 2.1 alpha
 Puzzle Rush (3 or 5 minutes) and Survival (untimed) use server-owned shuffled unique positions, three mistakes maximum, personal records and durable runs. The current pool has 50 mate-in-one puzzles; clearing the pool ends a run. Retry an analyzed Inaccuracy/Mistake/Missed/Blunder against the cached Stockfish best move without altering the original match. Spectating is read-only, opt-in on both sides, unrated online games only. Eight weekly leagues award 3 points for a rated win, 1 for a draw, zero for a loss, with a published points threshold per tier; advance one tier on the first visit or rated result after a qualifying UTC week. No demotion; this is a threshold-based system, not Chess.com division matchmaking. Existing data retained by migration 0005.
+
+## 2.1.1 audit
+Fixes premature draw claims, timeout settlement, zero-move rating farming, strict malformed input handling, queue cancellation, matching serialization on PostgreSQL, theme square colors, promotion in training and premove, timeout recovery, spectator clock finalization and PGN name escaping. Regression tests cover castling/en passant, threefold claim, invalid JSON values, rating settlement and cancellation. A complete browser/Telegram/device test run is still required.

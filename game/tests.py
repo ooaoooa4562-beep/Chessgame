@@ -95,7 +95,7 @@ class ChessTests(TestCase):
         from .competition import settle
         Profile.objects.create(player="tg:101",name="A")
         Profile.objects.create(player="tg:102",name="B")
-        r=Room.objects.create(white="tg:101",black="tg:102",white_name="A",black_name="B",mode="match",rated=True,result="1-0",seconds=300)
+        r=Room.objects.create(white="tg:101",black="tg:102",white_name="A",black_name="B",mode="match",rated=True,result="1-0",seconds=300,moves=["e2e4","e7e5"])
         settle(r);settle(r)
         self.assertEqual(Rating.objects.get(profile_id="tg:101",category="blitz").value,816)
         self.assertEqual(Rating.objects.get(profile_id="tg:102",category="blitz").value,784)
@@ -172,7 +172,7 @@ class ChessTests(TestCase):
         a=Profile.objects.create(player="tg:901",name="A")
         b=Profile.objects.create(player="tg:902",name="B")
         LeagueWeek.objects.create(profile=a,week=monday()-timedelta(days=7),tier=0,points=12)
-        r=Room.objects.create(white=a.pk,black=b.pk,white_name="A",black_name="B",mode="match",rated=True,result="1-0")
+        r=Room.objects.create(white=a.pk,black=b.pk,white_name="A",black_name="B",mode="match",rated=True,result="1-0",moves=["e2e4","e7e5"])
         settle(r);settle(r)
         row=LeagueWeek.objects.get(profile=a,week=monday())
         self.assertEqual((row.tier,row.points),(1,3))
@@ -187,3 +187,61 @@ class ChessTests(TestCase):
         self.assertEqual(self.client.get("/api/"+path+"/retry?ply=1").status_code,200)
         self.assertFalse(self.post(path+"/retry/move",{"ply":1,"move":"e2e4"}).json()["correct"])
         self.assertTrue(self.post(path+"/retry/move",{"ply":1,"move":"d2d4"}).json()["correct"])
+
+    def test_special_moves(self):
+        r=self.post("new",{"mode":"local","seconds":0}).json()
+        for i,m in enumerate(["e2e4","a7a6","e4e5","d7d5","e5d6","g8f6","g1f3","e7e6","f1e2","f8e7","e1g1"]):
+            path="room/"+r["id"]+"/move"
+            r=self.post(path,{"move":m,"ply":i}).json()
+            self.assertIn("fen",r,m)
+        self.assertIn("p",r["captured"]["white"])
+        self.assertIn("g1",r["frames"][-1]["uci"])
+        self.assertEqual(r["frames"][-1]["paths"],["e1g1","h1f1"])
+
+    def test_threefold_requires_claim(self):
+        r=self.post("new",{"mode":"local","seconds":0}).json()
+        path="room/"+r["id"]
+        self.assertEqual(self.post(path+"/claim-draw",{}).status_code,409)
+        for i,m in enumerate(["g1f3","g8f6","f3g1","f6g8"]*2):
+            r=self.post(path+"/move",{"move":m,"ply":i}).json()
+            self.assertEqual(r["result"],"")
+        self.assertTrue(r["claim_draw"])
+        self.assertEqual(self.post(path+"/claim-draw",{}).json()["result"],"1/2-1/2")
+
+    def test_malformed_move_and_settings(self):
+        self.assertEqual(self.post("new",{"mode":"local","seconds":True}).status_code,400)
+        self.assertEqual(self.post("new",{"mode":"local","seconds":1.5}).status_code,400)
+        self.assertEqual(self.post("new",{"mode":"match","rated":True}).status_code,403)
+        r=self.post("new",{"mode":"local","seconds":0}).json()
+        for value in (None,123,["e","2","e","4"],{},True):
+            self.assertEqual(self.post("room/"+r["id"]+"/move",{"ply":0,"move":value}).status_code,400)
+        self.assertEqual(self.post("room/"+r["id"]+"/move",{"ply":False,"move":"e2e4"}).status_code,409)
+
+    def test_cancel_waiting_room(self):
+        r=self.post("new",{"mode":"friend"}).json()
+        self.assertEqual(self.post("room/"+r["id"]+"/resign",{}).json()["result"],"aborted")
+        other=Client();self.post("auth",{"initData":""},other)
+        self.assertEqual(self.post("join",{"id":r["id"]},other).status_code,409)
+
+    def test_no_rating_for_instant_result(self):
+        from .models import Profile,RatingChange,LeagueWeek
+        from .competition import settle
+        a=Profile.objects.create(player="tg:771",name="A")
+        b=Profile.objects.create(player="tg:772",name="B")
+        r=Room.objects.create(white=a.pk,black=b.pk,white_name="A",black_name="B",mode="match",rated=True,result="1/2-1/2")
+        settle(r)
+        self.assertFalse(RatingChange.objects.filter(room=r).exists())
+        self.assertFalse(LeagueWeek.objects.filter(profile=a).exists())
+        self.assertTrue(Room.objects.get(pk=r.pk).rating_done)
+
+    def test_timeout_settles_without_followup_poll(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .models import Profile,RatingChange
+        from .views import board,tick
+        a=Profile.objects.create(player="tg:881",name="A")
+        b=Profile.objects.create(player="tg:882",name="B")
+        r=Room.objects.create(white=a.pk,black=b.pk,white_name="A",black_name="B",mode="match",rated=True,seconds=60,white_ms=1,black_ms=60000,started=timezone.now()-timedelta(seconds=1),moves=["e2e4","e7e5"])
+        tick(r,board(r),timezone.now())
+        self.assertEqual(r.result,"0-1")
+        self.assertEqual(RatingChange.objects.filter(room=r).count(),2)

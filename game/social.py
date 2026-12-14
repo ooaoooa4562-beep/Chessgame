@@ -8,7 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .models import Profile, Friendship, Room
 from . import competition
 from .realtime import notify
-from .views import player, body, err, payload, board, clock, tick
+from .views import player, body, err, payload, board, clock, tick, parse_move
 
 def me(request):
     uid=player(request)
@@ -17,7 +17,7 @@ def me(request):
     return p
 
 def public(p, own=False):
-    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").exclude(result="").exclude(moves=[])
+    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
     played=games.count()
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")).count()
     draws=games.filter(result="1/2-1/2").count()
@@ -107,7 +107,7 @@ def rematch(request,code):
     with transaction.atomic():
         r=Room.objects.select_for_update().filter(pk=code).first()
         if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        if not r.result or not r.black:return err("Сначала завершите партию",409)
+        if r.result not in ("1-0","0-1","1/2-1/2") or not r.black:return err("Сначала завершите партию",409)
         if r.rematch_room:return JsonResponse(payload(r,uid))
         if action=="offer" and r.mode in ("local","bot"):create=True
         elif action=="offer" and not r.rematch_by:r.rematch_by=uid;create=False
@@ -154,7 +154,7 @@ def lesson_move(request,key):
     row=next((r for r in LESSONS if r[0]==key),None)
     if not row:return err("Урок не найден",404)
     b=chess.Board(row[3])
-    try:m=chess.Move.from_uci(body(request).get("move",""))
+    try:m=parse_move(body(request).get("move",""))
     except (ValueError,TypeError):return err("Некорректный ход")
     if m not in b.legal_moves:return err("Недопустимый ход")
     if m.uci() not in row[4]:return JsonResponse({"correct":False,"message":"Ход допустим, но попробуй выполнить задание."})

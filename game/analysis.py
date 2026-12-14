@@ -7,7 +7,7 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 from .models import Room, MoveAnalysis
-from .views import player, body, err
+from .views import player, body, err, parse_move
 
 ENGINE_SLOT=threading.BoundedSemaphore(1)
 MATERIAL={1:1,2:3,3:3,4:5,5:9,6:0}
@@ -77,7 +77,9 @@ def move_analysis(request,code):
     # Local rate limiter appropriate for the documented single process.
     key="analysis:"+uid
     if not cache.add(key,1,60):
-        if cache.incr(key)>20:return err("Лимит анализа: 20 новых ходов в минуту",429)
+        try:count=cache.incr(key)
+        except ValueError:cache.add(key,1,60);count=1
+        if count>20:return err("Лимит анализа: 20 новых ходов в минуту",429)
     if not ENGINE_SLOT.acquire(blocking=False):return err("Движок занят, повтори запрос",429)
     try:
         b=chess.Board()
@@ -116,7 +118,7 @@ def retry_move(request,code):
     if not a or a.data.get("classification") not in ("Inaccuracy","Mistake","Missed","Blunder"):return err("Сначала проанализируй ошибку",404)
     b=chess.Board()
     for uci in r.moves[:i-1]:b.push_uci(uci)
-    try:m=chess.Move.from_uci(data.get("move",""))
+    try:m=parse_move(data.get("move",""))
     except (ValueError,TypeError):return err("Некорректный ход")
     if m not in b.legal_moves:return err("Недопустимый ход")
     correct=m.uci()==a.data.get("best_uci")

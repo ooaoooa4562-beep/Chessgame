@@ -2,7 +2,7 @@ import os, json, hmac, hashlib, time, uuid
 from urllib.parse import parse_qsl
 import chess
 import chess.engine
-from django.db import transaction
+from django.db import transaction, connection
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -36,10 +36,12 @@ def body(request):
         return {}
 
 def home(request):
-    return render(request,"index.html",{"csrf":get_token(request),"bot_username":os.getenv("BOT_USERNAME","").lstrip("@")})
+    response=render(request,"index.html",{"csrf":get_token(request),"bot_username":os.getenv("BOT_USERNAME","").lstrip("@")})
+    response["Cache-Control"]="no-store"
+    return response
 
 def health(request):
-    return JsonResponse({"ok":True})
+    return JsonResponse({"ok":True,"version":"2.1.1"})
 
 @require_POST
 def auth(request):
@@ -64,8 +66,8 @@ def auth(request):
             uid=int(user["id"])
             if uid<=0: raise ValueError()
             request.session["player"]="tg:"+str(uid)
-            request.session["name"]=str(user.get("first_name") or "Игрок")[:100]
-        except (KeyError,ValueError,TypeError):
+            request.session["name"]=" ".join(str(user.get("first_name") or "Игрок").split())[:100] or "Игрок"
+        except (KeyError,ValueError,TypeError,OverflowError,AttributeError):
             return err("Telegram: проверка подписи не пройдена",403)
     elif not request.session.get("player"):
         request.session["player"]="guest:"+uuid.uuid4().hex
@@ -82,6 +84,10 @@ def board(r):
         b.push_uci(uci)
     return b
 
+def parse_move(value):
+    if not isinstance(value,str) or len(value) not in (4,5):raise ValueError("Invalid move")
+    return chess.Move.from_uci(value)
+
 def clock(r,b,now):
     w,k=r.white_ms,r.black_ms
     if r.started and not r.result and r.seconds:
@@ -96,7 +102,7 @@ def tick(r,b,now):
         r.white_ms,r.black_ms=w,k
         winner=chess.BLACK if w==0 else chess.WHITE
         r.result="1/2-1/2" if b.has_insufficient_material(winner) else ("0-1" if w==0 else "1-0")
-        r.save(update_fields=["white_ms","black_ms","result"]);notify(r.pk)
+        r.save(update_fields=["white_ms","black_ms","result"]);competition.settle(r);notify(r.pk)
 
 def payload(r,uid):
     if r.result:
@@ -128,7 +134,7 @@ def payload(r,uid):
     return {"id":str(r.id),"fen":b.fen(),"turn":"white" if b.turn else "black","color":color,
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
       "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
-      "moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
+      "claim_draw":bool(can_move and b.can_claim_draw()),"moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
       "watch_allowed":r.watch_white if uid==r.white else r.watch_black,"watch_public":r.watch_white and r.watch_black and not r.rated,"white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
       "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
       "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
@@ -141,13 +147,19 @@ def new(request):
     data=body(request)
     mode=data.get("mode")
     if mode not in ("friend","local","bot","match"):return err("Неизвестный режим")
-    try: seconds=int(data.get("seconds",300)); level=int(data.get("level",3)); increment=int(data.get("increment",0))
-    except (ValueError,TypeError):return err("Неверные настройки")
+    seconds=data.get("seconds",300);level=data.get("level",3);increment=data.get("increment",0)
+    if any(type(x) is not int for x in (seconds,level,increment)):return err("Неверные настройки")
     if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in BOT_LEVELS:return err("Неверные настройки")
+    if mode=="match" and data.get("rated") is True and (not uid.startswith("tg:") or not seconds):return err("Рейтинг доступен подтверждённым аккаунтам Telegram с часами",403)
     rated=data.get("rated") is True and mode=="match" and uid.startswith("tg:") and seconds>0
     name=request.session["name"]
     with transaction.atomic():
         if mode=="match":
+            # Serialize matching in a pool across PostgreSQL workers. Without this,
+            # simultaneous arrivals can both create an empty room or join twice.
+            if connection.vendor=="postgresql":
+                pool=seconds*128+increment*2+int(rated)
+                with connection.cursor() as cur:cur.execute("SELECT pg_advisory_xact_lock(%s,%s)",[7319,pool])
             candidates=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,increment=increment,rated=rated,result="").exclude(white=uid).order_by("created")
             if rated:
                 cat=competition.category(seconds,increment)
@@ -196,7 +208,7 @@ def finish_move(r,b,m,now):
         else:r.black_ms+=r.increment*1000
     b.push(m)
     r.moves=[*r.moves,m.uci()]
-    outcome=b.outcome(claim_draw=True)
+    outcome=b.outcome(claim_draw=False)
     if outcome:r.result=outcome.result()
     r.started=now
 
@@ -210,9 +222,9 @@ def move(request,code):
         if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
         b=board(r);now=timezone.now();tick(r,b,now)
         if r.result or not r.black:return err("Партия не активна",409)
-        if data.get("ply")!=len(r.moves):return err("Позиция изменилась",409)
+        if type(data.get("ply")) is not int or data["ply"]!=len(r.moves):return err("Позиция изменилась",409)
         if r.mode!="local" and uid!=(r.white if b.turn else r.black):return err("Не ваш ход",403)
-        try:m=chess.Move.from_uci(data.get("move",""))
+        try:m=parse_move(data.get("move",""))
         except (ValueError,TypeError):return err("Некорректный ход")
         if m not in b.legal_moves:return err("Недопустимый ход")
         if r.draw_by and r.draw_by!=uid:r.draw_by=""
@@ -227,7 +239,9 @@ def move(request,code):
                         budget=min(budget,max(0.02,remaining/1000-0.08))
                     reply=engine.play(b,chess.engine.Limit(time=budget,depth=depth)).move
                 tick(r,b,timezone.now())
-                if not r.result and reply:finish_move(r,b,reply,timezone.now())
+                if not r.result:
+                    if reply is None or reply not in b.legal_moves:raise chess.engine.EngineError("Invalid engine move")
+                    finish_move(r,b,reply,timezone.now())
             except (OSError,chess.engine.EngineError,TimeoutError):
                 transaction.set_rollback(True)
                 return err("Stockfish недоступен",503)
@@ -244,7 +258,7 @@ def resign(request,code):
         b=board(r);tick(r,b,timezone.now())
         if not r.result:
             r.white_ms,r.black_ms=clock(r,b,timezone.now())
-            r.result=("0-1" if b.turn else "1-0") if r.mode=="local" else ("0-1" if uid==r.white else "1-0")
+            r.result="aborted" if not r.black else (("0-1" if b.turn else "1-0") if r.mode=="local" else ("0-1" if uid==r.white else "1-0"))
             r.save();notify(r.pk)
         return JsonResponse(payload(r,uid))
 
@@ -254,3 +268,19 @@ def history(request):
     if not uid:return err("Сначала войдите",401)
     items=Room.objects.filter(Q(white=uid)|Q(black=uid)).order_by("-created")[:50]
     return JsonResponse({"games":[{"id":str(r.id),"white":r.white_name,"black":r.black_name,"mode":r.mode,"result":r.result,"plies":len(r.moves)} for r in items]})
+
+@require_POST
+def claim_draw(request,code):
+    uid=player(request)
+    if not uid:return err("Сначала войдите",401)
+    with transaction.atomic():
+        r=Room.objects.select_for_update().filter(pk=code).first()
+        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
+        b=board(r);now=timezone.now();tick(r,b,now)
+        if r.result or not r.black:return err("Партия не активна",409)
+        if r.mode!="local" and uid!=(r.white if b.turn else r.black):return err("Не ваш ход",403)
+        # A valid claim can use the current position or a legal announced next move.
+        if not b.can_claim_draw():return err("Нет основания требовать ничью",409)
+        r.white_ms,r.black_ms=clock(r,b,now);r.result="1/2-1/2";r.draw_by=""
+        r.save();notify(r.pk)
+        return JsonResponse(payload(r,uid))

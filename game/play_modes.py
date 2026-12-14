@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET,require_POST
 from .models import Profile,Room,PuzzleRun,PuzzleResult,LeagueWeek
 from .competition import user,error,puzzles
-from .views import body,board,clock
+from .views import body,board,clock,tick,parse_move
 
 TIERS=("Деревянная","Каменная","Бронзовая","Серебряная","Кристальная","Элитная","Чемпионская","Легендарная")
 # Points required during a completed UTC week to advance one tier.
@@ -71,7 +71,7 @@ def start_run(request):
     p=user(request)
     if not p:return error("Сначала войдите",401)
     data=body(request);mode=data.get("mode");duration=data.get("duration",180)
-    if mode not in ("rush","survival") or (mode=="rush" and duration not in (180,300)):
+    if mode not in ("rush","survival") or (mode=="rush" and (type(duration) is not int or duration not in (180,300))):
         return error("Неизвестный режим")
     with transaction.atomic():
         p=Profile.objects.select_for_update().get(pk=p.pk)
@@ -107,7 +107,7 @@ def run_move(request,code):
         if run.finished:return JsonResponse(run_data(run))
         if type(data.get("cursor")) is not int or data["cursor"]!=run.cursor:return error("Задача уже изменилась",409)
         key=run.order[run.cursor];fen,solution=catalog()[key]
-        try:m=chess.Move.from_uci(data.get("move",""))
+        try:m=parse_move(data.get("move",""))
         except (ValueError,TypeError):return error("Некорректный ход")
         b=chess.Board(fen)
         if m not in b.legal_moves:return error("Недопустимый ход")
@@ -152,9 +152,10 @@ def watch_list(request):
 @require_GET
 def watch(request,code):
     if not user(request):return error("Сначала войдите",401)
-    r=open_rooms().filter(pk=code).first()
-    if not r:return error("Трансляция недоступна",404)
-    b=board(r);w,k=clock(r,b,timezone.now())
+    with transaction.atomic():
+        r=open_rooms().select_for_update().filter(pk=code).first()
+        if not r:return error("Трансляция недоступна",404)
+        b=board(r);now=timezone.now();tick(r,b,now);w,k=clock(r,b,now)
     # Read-only payload: no user identifiers, invitation, legal-move hints or actions.
     return JsonResponse({"id":str(r.pk),"fen":b.fen(),"white":r.white_name,"black":r.black_name,"turn":"white" if b.turn else "black",
       "white_ms":w,"black_ms":k,"seconds":r.seconds,"result":r.result,"plies":len(r.moves),"last":r.moves[-1] if r.moves else ""})

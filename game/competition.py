@@ -24,7 +24,10 @@ def settle(r):
     if not r.white.startswith("tg:") or not r.black.startswith("tg:") or r.white==r.black:return
     with transaction.atomic():
         locked=Room.objects.select_for_update().get(pk=r.pk)
-        if locked.rating_done:return
+        if locked.rating_done or locked.result not in ("1-0","0-1","1/2-1/2"):return
+        if len(locked.moves)<2:
+            # No rating or league rewards for instant aborts / pre-move agreements.
+            locked.rating_done=True;locked.save(update_fields=["rating_done"]);r.rating_done=True;return
         ps=list(Profile.objects.select_for_update().filter(pk__in=[r.white,r.black]).order_by("pk"))
         if len(ps)!=2:return
         cat=category(r.seconds,r.increment)
@@ -44,7 +47,7 @@ def settle(r):
             medals(p)
 
 def medals(p):
-    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").exclude(result="").exclude(moves=[])
+    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1"))
     counts={"games":games.count(),"wins":wins.count(),"draws":games.filter(result="1/2-1/2").count(),
       "friends":Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count(),
@@ -144,7 +147,8 @@ def puzzle_move(request,key):
     if not p:return error("Сначала войдите",401)
     row=next((r for r in puzzles() if r[0]==key),None)
     if not row:return error("Задача не найдена",404)
-    try:m=chess.Move.from_uci(json.loads(request.body)["move"])
+    from .views import parse_move,body
+    try:m=parse_move(body(request).get("move"))
     except (ValueError,TypeError,KeyError):return error("Некорректный ход")
     b=chess.Board(row[1])
     if m not in b.legal_moves:return error("Недопустимый ход")
@@ -161,7 +165,8 @@ def replay(request,code):
     r=Room.objects.filter(Q(white=p.pk)|Q(black=p.pk),pk=code).exclude(result="").first()
     if not r:return error("Завершённая партия не найдена",404)
     b=chess.Board();game=chess.pgn.Game()
-    game.headers.update({"White":r.white_name,"Black":r.black_name,"Result":r.result})
+    safe_name=lambda name:" ".join(name.replace(chr(34),"").replace(chr(92),"").split())
+    game.headers.update({"White":safe_name(r.white_name),"Black":safe_name(r.black_name),"Result":r.result if r.result in ("1-0","0-1","1/2-1/2") else "*"})
     node=game;frames=[{"fen":b.fen(),"san":"Старт"}]
     for uci in r.moves:
         m=chess.Move.from_uci(uci);san=b.san(m);node=node.add_variation(m);b.push(m);frames.append({"fen":b.fen(),"san":san})
@@ -171,5 +176,10 @@ def replay(request,code):
 def active(request):
     p=user(request)
     if not p:return error("Сначала войдите",401)
-    r=Room.objects.filter(Q(white=p.pk)|Q(black=p.pk),result="").order_by("-created").first()
-    return JsonResponse({"id":str(r.pk) if r else None})
+    from .views import board,tick
+    with transaction.atomic():
+        rooms=Room.objects.select_for_update().filter(Q(white=p.pk)|Q(black=p.pk),result="").order_by("-created")[:30]
+        for r in rooms:
+            tick(r,board(r),timezone.now())
+            if not r.result:return JsonResponse({"id":str(r.pk)})
+    return JsonResponse({"id":None})
