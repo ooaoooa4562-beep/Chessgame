@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from .models import Profile, Friendship, Room
+from . import competition
 from .views import player, body, err, payload, board, clock, tick
 
 def me(request):
@@ -19,21 +20,10 @@ def public(p, own=False):
     played=games.count()
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")).count()
     draws=games.filter(result="1/2-1/2").count()
-    mates=sum(1 for r in games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")) if board(r).is_checkmate())
     friends=Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count()
     learned=len(set(p.lessons))
-    achievements=[
-      ("first_game","Первый ход","♟","Заверши первую партию",played,1),
-      ("first_win","Первая победа","🥉","Выиграй одну партию",wins,1),
-      ("five_wins","Победитель","🥈","Выиграй пять партий",wins,5),
-      ("ten_wins","Мастер побед","🥇","Выиграй десять партий",wins,10),
-      ("first_mate","Шах и мат","👑","Поставь мат сопернику",mates,1),
-      ("marathon","Марафонец","🏅","Сыграй двадцать партий",played,20),
-      ("friend","Командный игрок","🤝","Добавь друга",friends,1),
-      ("student","Ученик","🎓","Пройди все уроки",learned,len(LESSONS)),
-    ]
     data={"name":p.name,"played":played,"wins":wins,"draws":draws,"losses":played-wins-draws,"friends":friends,"learned":learned,
-      "achievements":[{"id":a,"title":b,"icon":c,"description":d,"progress":min(e,f),"target":f,"unlocked":e>=f} for a,b,c,d,e,f in achievements]}
+      "achievements":competition.medals(p),"ratings":{c:competition.rating_value(p.player,c) for c in competition.CATEGORIES}}
     if own:data["code"]=str(p.code)
     return data
 
@@ -83,7 +73,7 @@ def friend_action(request,pk):
         f=Friendship.objects.select_for_update().filter(Q(sender=p)|Q(receiver=p),pk=pk).first()
         if not f:return err("Заявка не найдена",404)
         if action=="accept" and f.receiver_id==p.player and not f.accepted:
-            f.accepted=True;f.save(update_fields=["accepted"])
+            f.accepted=True;f.save(update_fields=["accepted"]);competition.medals(f.sender);competition.medals(f.receiver)
         elif action=="remove":f.delete()
         else:return err("Недопустимое действие",403)
     return JsonResponse({"ok":True})
@@ -128,7 +118,7 @@ def rematch(request,code):
             swap=r.mode in ("friend","match")
             new=Room.objects.create(white=r.black if swap else r.white,black=r.white if swap else r.black,
                 white_name=r.black_name if swap else r.white_name,black_name=r.white_name if swap else r.black_name,
-                mode=r.mode,level=r.level,seconds=r.seconds,white_ms=r.seconds*1000,black_ms=r.seconds*1000,started=timezone.now())
+                mode=r.mode,level=r.level,seconds=r.seconds,increment=r.increment,rated=False,white_ms=r.seconds*1000,black_ms=r.seconds*1000,started=timezone.now())
             r.rematch_room=new.id;r.rematch_by=""
         r.save(update_fields=["rematch_by","rematch_room"])
         return JsonResponse(payload(r,uid))
@@ -171,4 +161,5 @@ def lesson_move(request,key):
     with transaction.atomic():
         p=Profile.objects.select_for_update().get(pk=p.pk)
         if key not in p.lessons:p.lessons=[*p.lessons,key];p.save(update_fields=["lessons"])
+        competition.medals(p)
     return JsonResponse({"correct":True,"fen":b.fen(),"message":"Отлично! Урок пройден."})

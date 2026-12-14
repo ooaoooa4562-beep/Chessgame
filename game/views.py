@@ -10,6 +10,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
+from . import competition
 
 def err(message, status=400):
     return JsonResponse({"error":message},status=status)
@@ -85,6 +86,9 @@ def tick(r,b,now):
         r.save(update_fields=["white_ms","black_ms","result"])
 
 def payload(r,uid):
+    if r.result:
+        competition.settle(r)
+        # Unrated achievements are recorded when the participant opens a finished game.
     b=board(r)
     w,k=clock(r,b,timezone.now())
     replay=chess.Board()
@@ -108,7 +112,7 @@ def payload(r,uid):
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
       "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
       "moves":san,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
-      "white_ms":w,"black_ms":k,"seconds":r.seconds,
+      "white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
       "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
       "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
       "rematch_room":str(r.rematch_room) if r.rematch_room else ""}
@@ -120,20 +124,27 @@ def new(request):
     data=body(request)
     mode=data.get("mode")
     if mode not in ("friend","local","bot","match"):return err("Неизвестный режим")
-    try: seconds=int(data.get("seconds",300)); level=int(data.get("level",3))
+    try: seconds=int(data.get("seconds",300)); level=int(data.get("level",3)); increment=int(data.get("increment",0))
     except (ValueError,TypeError):return err("Неверные настройки")
-    if seconds not in (0,60,180,300,600,900,1800) or level not in (1,3,5,8,12,18):return err("Неверные настройки")
+    if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in (1,3,5,8,12,18):return err("Неверные настройки")
+    rated=data.get("rated") is True and mode=="match" and uid.startswith("tg:") and seconds>0
     name=request.session["name"]
     with transaction.atomic():
         if mode=="match":
-            r=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,result="").exclude(white=uid).order_by("created").first()
+            candidates=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,increment=increment,rated=rated,result="").exclude(white=uid).order_by("created")
+            if rated:
+                cat=competition.category(seconds,increment)
+                own=competition.rating_value(uid,cat)
+                candidates=candidates.filter(white__startswith="tg:")
+                r=next((x for x in candidates[:30] if abs(competition.rating_value(x.white,cat)-own)<=200),None)
+            else:r=candidates.first()
             if r:
                 r.black=uid;r.black_name=name;r.started=timezone.now();r.save()
                 return JsonResponse(payload(r,uid))
-            existing=Room.objects.filter(mode="match",white=uid,black="",seconds=seconds,result="").first()
+            existing=Room.objects.filter(mode="match",white=uid,black="",seconds=seconds,increment=increment,rated=rated,result="").first()
             if existing:return JsonResponse(payload(existing,uid))
         r=Room.objects.create(white=uid,white_name=name,black="engine" if mode=="bot" else uid if mode=="local" else "",
-          black_name="Stockfish" if mode=="bot" else "Чёрные" if mode=="local" else "",mode=mode,level=level,seconds=seconds,
+          black_name="Stockfish" if mode=="bot" else "Чёрные" if mode=="local" else "",mode=mode,level=level,seconds=seconds,increment=increment,rated=rated,
           white_ms=seconds*1000,black_ms=seconds*1000,started=timezone.now() if mode in ("local","bot") else None)
         return JsonResponse(payload(r,uid))
 
@@ -147,7 +158,7 @@ def join(request):
         r=Room.objects.select_for_update().filter(pk=code).first()
         if not r:return err("Комната не найдена",404)
         if uid in (r.white,r.black):return JsonResponse(payload(r,uid))
-        if r.black or r.result:return err("Комната уже занята",409)
+        if r.black or r.result or r.rated:return err("Комната уже занята или рейтинговая",409)
         r.black=uid;r.black_name=request.session["name"];r.started=timezone.now();r.save()
         return JsonResponse(payload(r,uid))
 
@@ -163,6 +174,9 @@ def room(request,code):
 
 def finish_move(r,b,m,now):
     r.white_ms,r.black_ms=clock(r,b,now)
+    if r.seconds:
+        if b.turn:r.white_ms+=r.increment*1000
+        else:r.black_ms+=r.increment*1000
     b.push(m)
     r.moves=[*r.moves,m.uci()]
     outcome=b.outcome(claim_draw=True)

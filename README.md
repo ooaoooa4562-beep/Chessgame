@@ -6,3 +6,6 @@ See [DEPLOY.md](DEPLOY.md) for Render, Neon and BotFather configuration.
 Includes local chess, online rooms, automatic matchmaking, computer play, timers and game history. Polling is used for synchronization. Not yet deployed or end-to-end tested.
 
 1.2 beta adds private player profiles, friend requests by code, earned medals, interactive lessons, draw offers and consensual rematches.
+
+## 2.0 alpha (stage 1)
+Adds optional rated Telegram matchmaking, four Elo pools (800, K=32), idempotent rating history, increment and custom clocks, persistent medals, 50 generated and validated mate-in-one endgames, daily puzzle, replay/PGN export, themes, drag input, sound and active game restoration. Rematches are unrated. Rating pools use base + 40 increments. No third-party artwork. HTTP polling remains; WebSockets, analysis, tournaments, Chess960, PGN import, premoves and browser/device QA are not yet complete. Synthetic endgames are educational, not games from a puzzle corpus. 

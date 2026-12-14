@@ -76,3 +76,31 @@ class ChessTests(TestCase):
             r=self.post("lessons/"+key+"/move",{"move":solutions[0]}).json()
             self.assertTrue(r["correct"],key)
         self.assertEqual(self.client.get("/api/profile").json()["learned"],len(LESSONS))
+
+    def test_puzzle_catalog(self):
+        import chess
+        from .competition import puzzles
+        rows=puzzles()
+        self.assertEqual(len(rows),50)
+        self.assertEqual(len({fen for key,fen,move in rows}),50)
+        for key,fen,move in rows:
+            b=chess.Board(fen)
+            self.assertTrue(b.is_valid())
+            m=chess.Move.from_uci(move)
+            self.assertIn(m,b.legal_moves)
+            b.push(m)
+            self.assertTrue(b.is_checkmate())
+    def test_rating_idempotency(self):
+        from .models import Profile, Room, Rating, RatingChange
+        from .competition import settle
+        Profile.objects.create(player="tg:101",name="A")
+        Profile.objects.create(player="tg:102",name="B")
+        r=Room.objects.create(white="tg:101",black="tg:102",white_name="A",black_name="B",mode="match",rated=True,result="1-0",seconds=300)
+        settle(r);settle(r)
+        self.assertEqual(Rating.objects.get(profile_id="tg:101",category="blitz").value,816)
+        self.assertEqual(Rating.objects.get(profile_id="tg:102",category="blitz").value,784)
+        self.assertEqual(RatingChange.objects.filter(room=r).count(),2)
+    def test_increment(self):
+        r=self.post("new",{"mode":"local","seconds":300,"increment":3}).json()
+        r=self.post("room/"+r["id"]+"/move",{"move":"e2e4","ply":0}).json()
+        self.assertGreater(r["white_ms"],300000)

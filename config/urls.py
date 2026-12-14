@@ -1,5 +1,5 @@
 from django.urls import path
-from game import views, social
+from game import views, social, competition
 urlpatterns = [
  path("", views.home), path("health", views.health), path("api/auth", views.auth),
  path("api/new", views.new), path("api/join", views.join),
@@ -10,4 +10,7 @@ urlpatterns = [
  path("api/friends/<int:pk>/action",social.friend_action),
  path("api/room/<uuid:code>/draw",social.draw),path("api/room/<uuid:code>/rematch",social.rematch),
  path("api/lessons",social.lessons),path("api/lessons/<slug:key>/move",social.lesson_move),
+ path("api/ratings",competition.ratings),path("api/leaders",competition.leaders),
+ path("api/puzzles",competition.puzzle_list),path("api/puzzles/<slug:key>/move",competition.puzzle_move),
+ path("api/room/<uuid:code>/replay",competition.replay),path("api/active",competition.active),
 ]
