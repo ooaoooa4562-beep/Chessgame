@@ -8,6 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .models import Profile, Friendship, Room
 from . import competition
 from .realtime import notify
+from .admin_access import switch_enabled,blocked
 from .views import player, body, err, payload, board, clock, tick, parse_move
 
 def me(request):
@@ -115,6 +116,8 @@ def rematch(request,code):
         elif action=="cancel" and r.rematch_by==uid:r.rematch_by="";create=False
         else:return err("Предложение изменилось",409)
         if create:
+            if not switch_enabled(r.mode):return err("New games disabled for this mode",503)
+            if blocked(r.white) or blocked(r.black):return err("Account restricted",403)
             swap=r.mode in ("friend","match")
             new=Room.objects.create(white=r.black if swap else r.white,black=r.white if swap else r.black,
                 white_name=r.black_name if swap else r.white_name,black_name=r.white_name if swap else r.black_name,

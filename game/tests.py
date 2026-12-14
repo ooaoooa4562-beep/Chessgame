@@ -367,3 +367,29 @@ class ChessTests(TestCase):
         self.assertEqual(AdminAudit.objects.count(),4)
         self.assertEqual(self.post("admin/action/disable-local",{"reason":"test"},client).status_code,400)
         cache.clear()
+
+    def test_admin_forged_telegram_data(self):
+        import os,time
+        from urllib.parse import urlencode
+        from unittest.mock import patch
+        client=Client()
+        data=urlencode({"user":json.dumps({"id":8261666607}),"auth_date":str(int(time.time())),"hash":"0"*64})
+        with patch.dict(os.environ,{"BOT_TOKEN":"123:test-only"}):
+            self.assertEqual(self.post("auth",{"initData":data},client).status_code,403)
+        self.assertEqual(client.get("/api/admin/catalog").status_code,403)
+
+    def test_admin_cannot_abort_rated_or_finished_game(self):
+        from .models import AdminAudit
+        client=self.owner_client()
+        for rated,result in ((True,""),(False,"1-0")):
+            room=Room.objects.create(white="tg:123",black="tg:456",white_name="A",black_name="B",mode="match",rated=rated,result=result)
+            r=self.post("admin/action/abort-game",{"target":str(room.pk),"reason":"test","confirm":"abort-game"},client)
+            self.assertEqual(r.status_code,400)
+            room.refresh_from_db()
+            self.assertEqual(room.result,result)
+        self.assertEqual(AdminAudit.objects.count(),0)
+
+    def test_admin_csv_formula_escape(self):
+        from .admin_panel import csv_cell
+        self.assertEqual(csv_cell("=1+1"),"'=1+1")
+        self.assertEqual(csv_cell("normal"),"normal")

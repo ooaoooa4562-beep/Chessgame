@@ -208,7 +208,8 @@ def new(request):
             if connection.vendor=="postgresql":
                 pool=seconds*128+increment*2+int(rated)
                 with connection.cursor() as cur:cur.execute("SELECT pg_advisory_xact_lock(%s,%s)",[7319,pool])
-            candidates=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,increment=increment,rated=rated,result="").exclude(white=uid).order_by("created")
+            from .models import Moderation
+            candidates=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,increment=increment,rated=rated,result="").exclude(white=uid).exclude(white__in=Moderation.objects.filter(blocked=True).values("profile_id")).order_by("created")
             if rated:
                 cat=competition.category(seconds,increment)
                 own=competition.rating_value(uid,cat)

@@ -21,7 +21,8 @@ def notify(room_id):
 @database_sync_to_async
 def authorized(room_id,uid):
     from django.db.models import Q
-    return bool(uid and Room.objects.filter(Q(white=uid)|Q(black=uid),pk=room_id).exists())
+    from .admin_access import blocked
+    return bool(uid and not blocked(uid) and Room.objects.filter(Q(white=uid)|Q(black=uid),pk=room_id).exists())
 
 class RoomConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
