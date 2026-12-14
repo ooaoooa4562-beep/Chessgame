@@ -88,13 +88,24 @@ def payload(r,uid):
     w,k=clock(r,b,timezone.now())
     replay=chess.Board()
     san=[]
-    for uci in r.moves:
+    frames=[]
+    for i,uci in enumerate(r.moves):
         m=chess.Move.from_uci(uci)
-        san.append(replay.san(m)); replay.push(m)
+        san.append(replay.san(m))
+        paths=[uci[:4]]
+        if replay.is_castling(m):
+            rank=chess.square_rank(m.from_square)
+            kingside=replay.is_kingside_castling(m)
+            paths.append(chess.square_name(chess.square(7 if kingside else 0,rank))+chess.square_name(chess.square(5 if kingside else 3,rank)))
+        replay.push(m)
+        if i>=len(r.moves)-2:
+            frames.append({"ply":i+1,"fen":replay.fen(),"uci":uci,"paths":paths})
     color="white" if uid==r.white else "black" if uid==r.black else ""
+    can_move=not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
+    legal=list(b.legal_moves) if can_move else []
     return {"id":str(r.id),"fen":b.fen(),"turn":"white" if b.turn else "black","color":color,
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
-      "legal":[m.uci() for m in b.legal_moves] if not r.result and r.black and (r.mode=="local" or color==("white" if b.turn else "black")) else [],
+      "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
       "moves":san,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
       "white_ms":w,"black_ms":k,"seconds":r.seconds}
 
