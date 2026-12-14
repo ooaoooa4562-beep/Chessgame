@@ -281,3 +281,48 @@ class ChessTests(TestCase):
         self.assertEqual(PuzzleResult.objects.count(),0)
         self.assertEqual(self.client.get("/api/puzzles/unknown/hint").status_code,404)
         self.assertEqual(Client().get("/api/lessons/pawn/hint").status_code,401)
+
+    def test_strategy_prioritizes_mate(self):
+        import chess, chess.engine
+        from .bot_strategy import choose_candidate
+        b=chess.Board("7k/5Q2/6K1/8/8/8/8/8 w - - 0 1")
+        mate=chess.Move.from_uci("f7g7")
+        other=next(m for m in b.legal_moves if m!=mate)
+        infos=[{"pv":[other],"score":chess.engine.PovScore(chess.engine.Cp(900),chess.WHITE)},
+               {"pv":[mate],"score":chess.engine.PovScore(chess.engine.Mate(1),chess.WHITE)}]
+        self.assertEqual(choose_candidate(b,infos,1),mate)
+
+    def test_strategy_rejects_large_tactical_loss(self):
+        import chess, chess.engine
+        from .bot_strategy import choose_candidate
+        b=chess.Board()
+        a=chess.Move.from_uci("e2e4");bad=chess.Move.from_uci("h2h4")
+        infos=[{"pv":[a],"score":chess.engine.PovScore(chess.engine.Cp(30),chess.WHITE)},
+               {"pv":[bad],"score":chess.engine.PovScore(chess.engine.Cp(-500),chess.WHITE)}]
+        self.assertEqual(choose_candidate(b,infos,1),a)
+        self.assertEqual(len(b.move_stack),0)
+
+    def test_strategy_pawn_and_development(self):
+        import chess
+        from .bot_strategy import move_features,features
+        b=chess.Board()
+        self.assertGreater(move_features(b,chess.Move.from_uci("g1f3"))["development"],0)
+        self.assertGreater(move_features(b,chess.Move.from_uci("e2e4"))["center"],0)
+        p=chess.Board("4k3/8/8/8/4P3/8/8/4K3 w - - 0 1")
+        self.assertGreater(move_features(p,chess.Move.from_uci("e4e5"))["pawns"],0)
+
+    def test_strategy_capture_queen_description(self):
+        import chess
+        from .bot_strategy import last_move_goal
+        b=chess.Board("4k3/8/8/8/8/8/q7/R3K3 w - - 0 1")
+        b.push_uci("a1a2")
+        self.assertEqual(last_move_goal(b),"capture_queen")
+
+    def test_strategy_black_score_perspective(self):
+        import chess,chess.engine
+        from .bot_strategy import choose_candidate
+        b=chess.Board();b.push_uci("e2e4")
+        a=chess.Move.from_uci("e7e5");bad=chess.Move.from_uci("h7h5")
+        infos=[{"pv":[a],"score":chess.engine.PovScore(chess.engine.Cp(-40),chess.WHITE)},
+               {"pv":[bad],"score":chess.engine.PovScore(chess.engine.Cp(500),chess.WHITE)}]
+        self.assertEqual(choose_candidate(b,infos,3),a)

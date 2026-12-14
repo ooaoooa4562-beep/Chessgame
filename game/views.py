@@ -11,7 +11,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
-from . import competition
+from . import competition, bot_strategy
 from .realtime import notify
 
 BOT_LEVELS = {
@@ -43,12 +43,11 @@ def engine_reply(r,b):
             if _bot_engine is None:
                 _bot_engine=chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5)
             label,skill,budget,depth=BOT_LEVELS[r.level]
-            _bot_engine.configure({"Skill Level":skill,"Threads":1,"Hash":16})
             if r.seconds:
                 _,remaining=clock(r,b,timezone.now())
                 if remaining<=0:return None
                 budget=min(budget,max(.02,remaining/1000-.08))
-            return _bot_engine.play(b,chess.engine.Limit(time=budget,depth=depth),game=str(r.pk)).move
+            return bot_strategy.select_move(_bot_engine,b,r.level,skill,budget,depth,str(r.pk))
         except (OSError,chess.engine.EngineError,TimeoutError):
             close_bot()
             raise
@@ -69,7 +68,7 @@ def home(request):
     return response
 
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.2.0"})
+    return JsonResponse({"ok":True,"version":"2.2.1"})
 
 @require_POST
 def auth(request):
@@ -163,6 +162,10 @@ def position_info(moves):
     legal=list(b.legal_moves)
     return b.fen(),b.is_check(),[m.uci() for m in legal],[m.uci() for m in legal if b.is_capture(m)],b.can_claim_draw()
 
+@lru_cache(maxsize=128)
+def bot_goal(moves):
+    return bot_strategy.last_move_goal(cached_board(moves)) if moves and len(moves)%2==0 else ""
+
 def payload(r,uid):
     if r.result:competition.settle(r)
     moves=tuple(r.moves);b=board(r)
@@ -172,7 +175,7 @@ def payload(r,uid):
     color="white" if uid==r.white else "black" if uid==r.black else ""
     can_move=not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
     return {"id":str(r.id),"fen":fen,"turn":"white" if b.turn else "black","color":color,
-      "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
+      "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,"bot_goal":bot_goal(moves) if r.mode=="bot" else "",
       "legal":all_legal if can_move else [],"captures":all_captures if can_move else [],"frames":frames,"can_move":can_move,
       "claim_draw":bool(can_move and claim),"moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":check,"result":r.result,
       "watch_allowed":r.watch_white if uid==r.white else r.watch_black,"watch_public":r.watch_white and r.watch_black and not r.rated,"white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
