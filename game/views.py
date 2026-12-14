@@ -13,6 +13,18 @@ from .models import Room, Profile
 from . import competition
 from .realtime import notify
 
+BOT_LEVELS = {
+    1: ("Новичок",1,0.185,None),
+    3: ("Любитель",3,0.255,None),
+    5: ("Средний",5,0.325,None),
+    8: ("Опытный",8,0.43,None),
+    12: ("Эксперт",12,0.57,None),
+    18: ("Мастер",18,0.78,None),
+    19: ("Кошмар",19,1.1,18),
+    20: ("Непредсказуемый",20,1.8,22),
+    21: ("Невозможный",20,3.0,None),
+}
+
 def err(message, status=400):
     return JsonResponse({"error":message},status=status)
 
@@ -131,7 +143,7 @@ def new(request):
     if mode not in ("friend","local","bot","match"):return err("Неизвестный режим")
     try: seconds=int(data.get("seconds",300)); level=int(data.get("level",3)); increment=int(data.get("increment",0))
     except (ValueError,TypeError):return err("Неверные настройки")
-    if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in (1,3,5,8,12,18):return err("Неверные настройки")
+    if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in BOT_LEVELS:return err("Неверные настройки")
     rated=data.get("rated") is True and mode=="match" and uid.startswith("tg:") and seconds>0
     name=request.session["name"]
     with transaction.atomic():
@@ -149,7 +161,7 @@ def new(request):
             existing=Room.objects.filter(mode="match",white=uid,black="",seconds=seconds,increment=increment,rated=rated,result="").first()
             if existing:return JsonResponse(payload(existing,uid))
         r=Room.objects.create(white=uid,white_name=name,black="engine" if mode=="bot" else uid if mode=="local" else "",
-          black_name="Stockfish" if mode=="bot" else "Чёрные" if mode=="local" else "",mode=mode,level=level,seconds=seconds,increment=increment,rated=rated,
+          black_name="Stockfish · "+BOT_LEVELS[level][0] if mode=="bot" else "Чёрные" if mode=="local" else "",mode=mode,level=level,seconds=seconds,increment=increment,rated=rated,
           white_ms=seconds*1000,black_ms=seconds*1000,started=timezone.now() if mode in ("local","bot") else None)
         return JsonResponse(payload(r,uid))
 
@@ -208,8 +220,12 @@ def move(request,code):
         if r.mode=="bot" and not r.result:
             try:
                 with chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5) as engine:
-                    engine.configure({"Skill Level":r.level,"Threads":1,"Hash":16})
-                    reply=engine.play(b,chess.engine.Limit(time=0.15+r.level*0.035)).move
+                    label,skill,budget,depth=BOT_LEVELS[r.level]
+                    engine.configure({"Skill Level":skill,"Threads":1,"Hash":16})
+                    if r.seconds:
+                        _, remaining=clock(r,b,timezone.now())
+                        budget=min(budget,max(0.02,remaining/1000-0.08))
+                    reply=engine.play(b,chess.engine.Limit(time=budget,depth=depth)).move
                 tick(r,b,timezone.now())
                 if not r.result and reply:finish_move(r,b,reply,timezone.now())
             except (OSError,chess.engine.EngineError,TimeoutError):

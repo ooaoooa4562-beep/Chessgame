@@ -113,3 +113,14 @@ class ChessTests(TestCase):
     def test_analysis_unfinished_game_is_private(self):
         r=self.post("new",{"mode":"local","seconds":0}).json()
         self.assertEqual(self.post("room/"+r["id"]+"/analysis/move",{"ply":1}).status_code,404)
+
+    def test_nine_bot_difficulties(self):
+        from .views import BOT_LEVELS
+        self.assertEqual(len(BOT_LEVELS),9)
+        for level,(name,skill,budget,depth) in BOT_LEVELS.items():
+            self.assertTrue(0<=skill<=20)
+            self.assertGreater(budget,0)
+            r=self.post("new",{"mode":"bot","seconds":0,"level":level})
+            self.assertEqual(r.status_code,200)
+            self.assertIn(name,r.json()["black"])
+        self.assertEqual(self.post("new",{"mode":"bot","seconds":0,"level":99}).status_code,400)
