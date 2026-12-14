@@ -4,7 +4,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import access, events, rewards, rules
+from . import access, events, rewards
+from .academy import LESSONS as LESSONS
 from .api import Problem, endpoint, identifier, need, number, text_field
 from .models import Block, Friendship, Medal, Profile, Rating, Room
 from .rules import POOLS
@@ -256,117 +257,3 @@ def notifications(request, uid, data):
             if m.key in rewards.TITLES
         ]
     }
-
-
-LESSONS = [
-    (
-        "pawn",
-        "Пешка",
-        "Пешка движется прямо, а берёт по диагонали. С начальной клетки можно пройти две.",
-        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-        ["e2e4"],
-        "Передвинь пешку e2 на e4.",
-    ),
-    (
-        "knight",
-        "Конь",
-        "Конь ходит буквой Г и может перепрыгивать фигуры.",
-        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-        ["g1f3"],
-        "Выведи коня g1 на f3.",
-    ),
-    (
-        "bishop",
-        "Слон",
-        "Слон движется по диагоналям.",
-        "4k3/8/8/8/8/8/8/2B1K3 w - - 0 1",
-        ["c1g5"],
-        "Передвинь слона c1 на g5.",
-    ),
-    (
-        "rook",
-        "Ладья",
-        "Ладья движется по горизонтали и вертикали.",
-        "4k3/8/8/8/8/8/8/R3K3 w - - 0 1",
-        ["a1a7"],
-        "Передвинь ладью a1 на a7.",
-    ),
-    (
-        "queen",
-        "Ферзь",
-        "Ферзь сочетает ходы ладьи и слона.",
-        "4k3/8/8/8/8/8/8/3QK3 w - - 0 1",
-        ["d1h5"],
-        "Передвинь ферзя d1 на h5.",
-    ),
-    (
-        "king",
-        "Король",
-        "Король ходит на одну клетку и не может идти под шах.",
-        "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
-        ["e1e2"],
-        "Передвинь короля e1 на e2.",
-    ),
-    (
-        "capture",
-        "Взятие",
-        "Пешка может взять чужую фигуру на соседней диагональной клетке.",
-        "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
-        ["e4d5"],
-        "Возьми чёрную пешку d5.",
-    ),
-    (
-        "castle",
-        "Рокировка",
-        "При короткой рокировке король переходит на g1, ладья — на f1.",
-        "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
-        ["e1g1"],
-        "Сделай короткую рокировку.",
-    ),
-    (
-        "mate",
-        "Мат",
-        "Мат — шах, от которого нет законного спасения.",
-        "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
-        ["f7g7"],
-        "Поставь мат ходом ферзя на g7.",
-    ),
-]
-
-
-@endpoint()
-def lessons(request, uid, data):
-    learned = Profile.objects.get(pk=uid).lessons
-    return {
-        "items": [
-            {
-                "id": key,
-                "title": title,
-                "description": desc,
-                "fen": fen,
-                **rules.options(rules.position(fen)),
-                "done": key in learned,
-                "task": task,
-            }
-            for key, title, desc, fen, solution, task in LESSONS
-        ]
-    }
-
-
-@endpoint("POST")
-@transaction.atomic
-def lesson_move(request, uid, data, key):
-    row = next((r for r in LESSONS if r[0] == key), None)
-    need(row, "Урок не найден", 404)
-    b = rules.position(row[3])
-    m = rules.legal(b, data.get("move"))
-    if m.uci() not in row[4]:
-        return {"correct": False, "message": row[2] + " " + row[5]}
-    p = Profile.objects.select_for_update().get(pk=uid)
-    if key not in p.lessons:
-        p.lessons.append(key)
-        p.save(update_fields=["lessons"])
-        p.stats["learned"] = len(set(p.lessons))
-        rewards.save_progress(p)
-    b.push(m)
-    return {"correct": True, "fen": b.fen(), "message": "Урок пройден."}

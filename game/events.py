@@ -43,3 +43,12 @@ def tell(uid, kind, **data):
 def changed(room):
     group, revision = game_group(room.pk), room.revision
     transaction.on_commit(lambda: publish(group, {"type": "updated", "revision": revision}))
+
+
+def wake(job):
+    """Advisory hints for the worker. The indexed DB deadlines remain authoritative."""
+    from time import time_ns
+
+    from .security import cached
+
+    transaction.on_commit(lambda: cached("set", "wake:" + job, str(time_ns()), timeout=600))

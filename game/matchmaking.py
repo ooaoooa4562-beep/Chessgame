@@ -86,6 +86,8 @@ def create_room(
         event=event,
         round=round,
     )
+    if deadline:
+        events.wake("queue" if mode == "match" and not black else "clocks")
     if invited:
         events.tell(invited, "invite", room=str(r.pk))
     return r
@@ -97,7 +99,9 @@ def check_rated(*uids):
         need(uid.startswith("tg:"), "Рейтинг доступен при входе через Telegram", 403)
         need(not active_rated(uid), "Завершите текущую рейтинговую партию", 409)
         need(
-            not Study.objects.filter(owner_id=uid, status__in=["queued", "running"]).exists(),
+            not Study.objects.filter(
+                owner_id=uid, status__in=["queued", "running", "stopping"]
+            ).exists(),
             "Дождитесь завершения анализа",
             409,
         )

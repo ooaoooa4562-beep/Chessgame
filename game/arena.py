@@ -34,6 +34,8 @@ def store(r, board):
         r.deadline = None
     r.save()
     events.changed(r)
+    if r.deadline:
+        events.wake("clocks")
 
 
 def finish(r, b, result, ending, now):
