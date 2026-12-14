@@ -24,3 +24,6 @@ Fixes premature draw claims, timeout settlement, zero-move rating farming, stric
 
 ## 2.1.2 responsiveness
 Pointer-up handles taps and drag/drop in one event path; keyboard activation remains supported. Visual prediction updates immediately with authoritative server confirmation and rollback/resync on rejection. Animations last 85ms without blocking input; piece nodes and move history are reused. Cached board and replay calculations and a lazy reusable Stockfish reduce repeated work. Strongest three search budgets remain unchanged. Real-device latency still needs verification.
+
+## 2.1.3 Smooth Touch
+Tap moves glide over 160ms; actual SVG piece follows pointer with requestAnimationFrame, with 130ms landing and 140ms return for invalid drops. Input remains non-blocking and optimistic server-validated. Drag is canceled on pointer cancellation, blur, board flip, position change or leaving game. Reduced-motion preference disables easing but preserves direct drag.
