@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
 from . import competition, bot_strategy
 from .realtime import notify
+from .admin_access import is_owner,blocked,switch_enabled
 
 BOT_LEVELS = {
     1: ("Новичок",1,0.08,None),
@@ -68,7 +69,7 @@ def home(request):
     return response
 
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.2.1"})
+    return JsonResponse({"ok":True,"version":"2.3.0"})
 
 @require_POST
 def auth(request):
@@ -92,15 +93,18 @@ def auth(request):
             user=json.loads(fields["user"])
             uid=int(user["id"])
             if uid<=0: raise ValueError()
+            if blocked("tg:"+str(uid)):return err("Account restricted",403)
             request.session["player"]="tg:"+str(uid)
+            request.session["verified_telegram_at"]=int(fields["auth_date"])
             request.session["name"]=" ".join(str(user.get("first_name") or "Игрок").split())[:100] or "Игрок"
         except (KeyError,ValueError,TypeError,OverflowError,AttributeError):
             return err("Telegram: проверка подписи не пройдена",403)
     elif not request.session.get("player"):
         request.session["player"]="guest:"+uuid.uuid4().hex
         request.session["name"]="Гость"
+    if blocked(request.session.get("player","")):return err("Account restricted",403)
     Profile.objects.update_or_create(player=request.session["player"],defaults={"name":request.session["name"]})
-    return JsonResponse({"name":request.session["name"]})
+    return JsonResponse({"name":request.session["name"],"admin":is_owner(request)})
 
 def player(request):
     return request.session.get("player","")
@@ -195,6 +199,7 @@ def new(request):
     if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in BOT_LEVELS:return err("Неверные настройки")
     if mode=="match" and data.get("rated") is True and (not uid.startswith("tg:") or not seconds):return err("Рейтинг доступен подтверждённым аккаунтам Telegram с часами",403)
     rated=data.get("rated") is True and mode=="match" and uid.startswith("tg:") and seconds>0
+    if not switch_enabled(mode) or (rated and not switch_enabled("rated")):return err("New games disabled for this mode",503)
     name=request.session["name"]
     with transaction.atomic():
         if mode=="match":

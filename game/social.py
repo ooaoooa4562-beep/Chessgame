@@ -22,8 +22,7 @@ def public(p, own=False):
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")).count()
     draws=games.filter(result="1/2-1/2").count()
     friends=Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count()
-    learned=len(set(p.lessons))
-    data={"name":p.name,"played":played,"wins":wins,"draws":draws,"losses":played-wins-draws,"friends":friends,"learned":learned,
+    data={"name":p.name,"played":played,"wins":wins,"draws":draws,"losses":played-wins-draws,"friends":friends,
       "achievements":competition.medals(p),"ratings":{c:competition.rating_value(p.player,c) for c in competition.CATEGORIES}}
     if own:data["code"]=str(p.code)
     return data
@@ -124,50 +123,3 @@ def rematch(request,code):
         r.save(update_fields=["rematch_by","rematch_room"]);notify(r.pk)
         return JsonResponse(payload(r,uid))
 
-LESSONS=[
- ("pawn","Пешка","Пешка движется прямо, а берёт по диагонали. С начальной клетки можно пройти две.","rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",["e2e4"],"Передвинь пешку e2 на e4."),
- ("knight","Конь","Конь ходит буквой Г и может перепрыгивать фигуры.","rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",["g1f3"],"Выведи коня g1 на f3."),
- ("bishop","Слон","Слон движется по диагоналям.","4k3/8/8/8/8/8/8/2B1K3 w - - 0 1",["c1g5"],"Передвинь слона c1 на g5."),
- ("rook","Ладья","Ладья движется по горизонтали и вертикали.","4k3/8/8/8/8/8/8/R3K3 w - - 0 1",["a1a7"],"Передвинь ладью a1 на a7."),
- ("queen","Ферзь","Ферзь сочетает ходы ладьи и слона.","4k3/8/8/8/8/8/8/3QK3 w - - 0 1",["d1h5"],"Передвинь ферзя d1 на h5."),
- ("king","Король","Король ходит на одну клетку и не может идти под шах.","4k3/8/8/8/8/8/8/4K3 w - - 0 1",["e1e2"],"Передвинь короля e1 на e2."),
- ("capture","Взятие","Пешка может взять чужую фигуру на соседней диагональной клетке.","4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",["e4d5"],"Возьми чёрную пешку d5."),
- ("castle","Рокировка","При короткой рокировке король переходит на g1, ладья — на f1.","4k3/8/8/8/8/8/8/4K2R w K - 0 1",["e1g1"],"Сделай короткую рокировку."),
- ("mate","Мат","Мат — шах, от которого нет законного спасения.","7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",["f7g7"],"Поставь мат ходом ферзя на g7."),
-]
-def lesson_data(row):
-    key,title,description,fen,solutions,task=row
-    b=chess.Board(fen)
-    return {"id":key,"title":title,"description":description,"task":task,"fen":fen,
-       "legal":[m.uci() for m in b.legal_moves],"captures":[m.uci() for m in b.legal_moves if b.is_capture(m)]}
-
-@require_GET
-def lessons(request):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    return JsonResponse({"items":[{**lesson_data(row),"done":row[0] in p.lessons} for row in LESSONS]})
-
-@require_POST
-def lesson_move(request,key):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    row=next((r for r in LESSONS if r[0]==key),None)
-    if not row:return err("Урок не найден",404)
-    b=chess.Board(row[3])
-    try:m=parse_move(body(request).get("move",""))
-    except (ValueError,TypeError):return err("Некорректный ход")
-    if m not in b.legal_moves:return err("Недопустимый ход")
-    if m.uci() not in row[4]:return JsonResponse({"correct":False,"message":"Ход допустим, но попробуй выполнить задание."})
-    b.push(m)
-    with transaction.atomic():
-        p=Profile.objects.select_for_update().get(pk=p.pk)
-        if key not in p.lessons:p.lessons=[*p.lessons,key];p.save(update_fields=["lessons"])
-        competition.medals(p)
-    return JsonResponse({"correct":True,"fen":b.fen(),"message":"Отлично! Урок пройден."})
-
-@require_GET
-def lesson_hint(request,key):
-    if not me(request):return err("Сначала войдите",401)
-    row=next((r for r in LESSONS if r[0]==key),None)
-    if not row:return err("Урок не найден",404)
-    return JsonResponse({"square":row[4][0][:2]})

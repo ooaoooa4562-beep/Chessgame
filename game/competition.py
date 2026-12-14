@@ -51,15 +51,15 @@ def medals(p):
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1"))
     counts={"games":games.count(),"wins":wins.count(),"draws":games.filter(result="1/2-1/2").count(),
       "friends":Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count(),
-      "lessons":len(set(p.lessons)),"puzzles":PuzzleResult.objects.filter(profile=p).count(),
+      "puzzles":PuzzleResult.objects.filter(profile=p).count(),
       "rating":max([800,*Rating.objects.filter(profile=p).values_list("value",flat=True)])}
     rows=[]
-    labels={"games":"Заверши партий","wins":"Побед","draws":"Ничьих","friends":"Друзей","lessons":"Уроков","puzzles":"Задач","rating":"Рейтинг"}
-    for k,thresholds in {"games":[1,5,10,20,50,100,250,500],"wins":[1,5,10,25,50,100,250,500],"draws":[1,5,10,25],"friends":[1,3,5,10],"lessons":[1,3,6,9],"puzzles":[1,5,10,20,30,50],"rating":[900,1000,1200,1500,1800,2000]}.items():
+    labels={"games":"Заверши партий","wins":"Побед","draws":"Ничьих","friends":"Друзей","puzzles":"Задач","rating":"Рейтинг"}
+    for k,thresholds in {"games":[1,5,10,20,50,100,250,500],"wins":[1,5,10,25,50,100,250,500],"draws":[1,5,10,25],"friends":[1,3,5,10],"puzzles":[1,5,10,20,30,50],"rating":[900,1000,1200,1500,1800,2000]}.items():
         for target in thresholds:
             rows.append((k+"_"+str(target),labels[k]+" · "+str(target),counts[k],target))
     # Preserve legacy medal identifiers.
-    rows.extend([("first_game","Первый ход",counts["games"],1),("first_win","Первая победа",counts["wins"],1),("five_wins","Победитель",counts["wins"],5),("ten_wins","Мастер побед",counts["wins"],10),("marathon","Марафонец",counts["games"],20),("friend","Командный игрок",counts["friends"],1),("student","Ученик",counts["lessons"],9)])
+    rows.extend([("first_game","Первый ход",counts["games"],1),("first_win","Первая победа",counts["wins"],1),("five_wins","Победитель",counts["wins"],5),("ten_wins","Мастер побед",counts["wins"],10),("marathon","Марафонец",counts["games"],20),("friend","Командный игрок",counts["friends"],1)])
     if Medal.objects.filter(profile=p,key="first_mate").exists():mate=1
     else:
         mate=0

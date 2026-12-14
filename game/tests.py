@@ -66,16 +66,9 @@ class ChessTests(TestCase):
         self.assertEqual(self.post(path,{"action":"accept"},other).status_code,200)
         self.assertEqual(self.client.get("/api/profile").json()["friends"],1)
 
-    def test_lessons(self):
-        import chess
-        from .social import LESSONS
-        for key,title,desc,fen,solutions,task in LESSONS:
-            b=chess.Board(fen)
-            self.assertTrue(b.is_valid(),key)
-            self.assertIn(chess.Move.from_uci(solutions[0]),b.legal_moves)
-            r=self.post("lessons/"+key+"/move",{"move":solutions[0]}).json()
-            self.assertTrue(r["correct"],key)
-        self.assertEqual(self.client.get("/api/profile").json()["learned"],len(LESSONS))
+    def test_lessons_removed(self):
+        self.assertEqual(self.client.get("/api/lessons").status_code,404)
+        self.assertEqual(self.post("lessons/pawn/move",{"move":"e2e4"}).status_code,404)
 
     def test_puzzle_catalog(self):
         import chess
@@ -272,15 +265,12 @@ class ChessTests(TestCase):
     def test_study_hints_do_not_complete_tasks(self):
         from .models import Profile, PuzzleResult
         from .competition import puzzles
-        response=self.client.get("/api/lessons/pawn/hint")
-        self.assertEqual(response.status_code,200)
-        self.assertEqual(response.json()["square"],"e2")
         key,fen,solution=puzzles()[0]
         response=self.client.get("/api/puzzles/"+key+"/hint")
         self.assertEqual(response.json()["square"],solution[:2])
         self.assertEqual(PuzzleResult.objects.count(),0)
         self.assertEqual(self.client.get("/api/puzzles/unknown/hint").status_code,404)
-        self.assertEqual(Client().get("/api/lessons/pawn/hint").status_code,401)
+        self.assertEqual(Client().get("/api/puzzles/"+key+"/hint").status_code,401)
 
     def test_strategy_prioritizes_mate(self):
         import chess, chess.engine
@@ -326,3 +316,54 @@ class ChessTests(TestCase):
         infos=[{"pv":[a],"score":chess.engine.PovScore(chess.engine.Cp(-40),chess.WHITE)},
                {"pv":[bad],"score":chess.engine.PovScore(chess.engine.Cp(500),chess.WHITE)}]
         self.assertEqual(choose_candidate(b,infos,3),a)
+
+    def owner_client(self):
+        import os,time,hmac,hashlib
+        from urllib.parse import urlencode
+        from unittest.mock import patch
+        token="123:test-only"
+        data={"auth_date":str(int(time.time())),"user":json.dumps({"id":8261666607,"first_name":"Owner"})}
+        canonical="\n".join(k+"="+v for k,v in sorted(data.items()))
+        secret=hmac.new(b"WebAppData",token.encode(),hashlib.sha256).digest()
+        data["hash"]=hmac.new(secret,canonical.encode(),hashlib.sha256).hexdigest()
+        client=Client()
+        with patch.dict(os.environ,{"BOT_TOKEN":token}):
+            response=self.post("auth",{"initData":urlencode(data)},client)
+        self.assertTrue(response.json()["admin"])
+        return client
+
+    def test_owner_only_and_reports(self):
+        from .admin_panel import REPORTS,ACTIONS
+        self.assertEqual(self.client.get("/api/admin/catalog").status_code,403)
+        self.assertEqual(self.client.get("/api/admin/export/users").status_code,403)
+        self.assertEqual(self.post("admin/action/disable-bot",{"confirm":"disable-bot","reason":"test"}).status_code,403)
+        client=self.owner_client()
+        self.assertGreater(len(REPORTS)*2+len(ACTIONS),50)
+        self.assertEqual(client.get("/api/admin/catalog").status_code,200)
+        for key in REPORTS:
+            self.assertEqual(client.get("/api/admin/report/"+key+"?q=test").status_code,200,key)
+            self.assertEqual(client.get("/api/admin/export/"+key).status_code,200,key)
+
+    def test_admin_actions_audit_and_guards(self):
+        from django.core.cache import cache
+        from .models import AdminAudit,Profile,Moderation
+        client=self.owner_client()
+        uid=self.client.session["player"]
+        def act(key,target=""):
+            return self.post("admin/action/"+key,{"target":target,"reason":"Regression test","confirm":key},client)
+        self.assertEqual(act("block","tg:8261666607").status_code,400)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(act("block",uid).status_code,200)
+        self.assertTrue(Moderation.objects.get(profile_id=uid).blocked)
+        self.assertEqual(self.client.get("/api/history").status_code,403)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(act("unblock",uid).status_code,200)
+        self.assertEqual(self.client.get("/api/history").status_code,200)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(act("disable-bot").status_code,200)
+        self.assertEqual(self.post("new",{"mode":"bot"}).status_code,503)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(act("enable-bot").status_code,200)
+        self.assertEqual(AdminAudit.objects.count(),4)
+        self.assertEqual(self.post("admin/action/disable-local",{"reason":"test"},client).status_code,400)
+        cache.clear()

@@ -1,5 +1,5 @@
 from django.urls import path
-from game import views, social, competition, analysis, play_modes
+from game import views, social, competition, analysis, play_modes, admin_panel
 urlpatterns = [
  path("", views.home), path("health", views.health), path("api/auth", views.auth),
  path("api/new", views.new), path("api/join", views.join),
@@ -9,8 +9,8 @@ urlpatterns = [
  path("api/friends/request",social.friend_request),path("api/friends/<int:pk>",social.friend_profile),
  path("api/friends/<int:pk>/action",social.friend_action),
  path("api/room/<uuid:code>/draw",social.draw),path("api/room/<uuid:code>/rematch",social.rematch),
- path("api/lessons/<slug:key>/hint",social.lesson_hint),path("api/puzzles/<slug:key>/hint",competition.puzzle_hint),
- path("api/lessons",social.lessons),path("api/lessons/<slug:key>/move",social.lesson_move),
+ path("api/puzzles/<slug:key>/hint",competition.puzzle_hint),
+ path("api/admin/catalog",admin_panel.catalog),path("api/admin/report/<slug:key>",admin_panel.report),path("api/admin/export/<slug:key>",admin_panel.export_csv),path("api/admin/action/<slug:key>",admin_panel.action),
  path("api/ratings",competition.ratings),path("api/leaders",competition.leaders),
  path("api/puzzles",competition.puzzle_list),path("api/puzzles/<slug:key>/move",competition.puzzle_move),
  path("api/room/<uuid:code>/replay",competition.replay),path("api/active",competition.active),

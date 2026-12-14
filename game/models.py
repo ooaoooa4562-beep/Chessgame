@@ -104,3 +104,20 @@ class LeagueWeek(models.Model):
     class Meta:
         constraints=[models.UniqueConstraint(fields=["profile","week"],name="unique_league_week")]
         indexes=[models.Index(fields=["week","tier","-points"],name="league_standings_idx")]
+
+class Moderation(models.Model):
+    profile = models.OneToOneField(Profile,on_delete=models.CASCADE,primary_key=True)
+    blocked = models.BooleanField(default=False)
+    updated = models.DateTimeField(auto_now=True)
+
+class AdminAudit(models.Model):
+    actor = models.CharField(max_length=80)
+    action = models.CharField(max_length=80)
+    target = models.CharField(max_length=100)
+    reason = models.CharField(max_length=300)
+    details = models.JSONField(default=dict)
+    created = models.DateTimeField(auto_now_add=True)
+
+class AdminSwitch(models.Model):
+    key = models.CharField(max_length=40,primary_key=True)
+    enabled = models.BooleanField(default=True)
