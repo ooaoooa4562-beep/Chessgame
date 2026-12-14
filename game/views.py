@@ -129,7 +129,7 @@ def payload(r,uid):
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
       "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
       "moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
-      "white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
+      "watch_allowed":r.watch_white if uid==r.white else r.watch_black,"watch_public":r.watch_white and r.watch_black and not r.rated,"white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
       "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
       "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
       "rematch_room":str(r.rematch_room) if r.rematch_room else ""}

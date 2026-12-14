@@ -17,6 +17,8 @@ class Room(models.Model):
     result = models.CharField(max_length=40, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
+    watch_white = models.BooleanField(default=False)
+    watch_black = models.BooleanField(default=False)
     rated = models.BooleanField(default=False)
     rating_done = models.BooleanField(default=False)
     increment = models.PositiveSmallIntegerField(default=0)
@@ -80,3 +82,25 @@ class MoveAnalysis(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints=[models.UniqueConstraint(fields=["room","ply"],name="unique_move_analysis")]
+
+class PuzzleRun(models.Model):
+    id = models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    profile = models.ForeignKey(Profile,on_delete=models.CASCADE)
+    mode = models.CharField(max_length=12)
+    order = models.JSONField(default=list)
+    cursor = models.PositiveIntegerField(default=0)
+    score = models.PositiveIntegerField(default=0)
+    mistakes = models.PositiveSmallIntegerField(default=0)
+    started = models.DateTimeField(auto_now_add=True)
+    deadline = models.DateTimeField(null=True)
+    finished = models.DateTimeField(null=True)
+    duration = models.PositiveSmallIntegerField(default=0)
+
+class LeagueWeek(models.Model):
+    profile = models.ForeignKey(Profile,on_delete=models.CASCADE)
+    week = models.DateField()
+    tier = models.PositiveSmallIntegerField(default=0)
+    points = models.PositiveIntegerField(default=0)
+    class Meta:
+        constraints=[models.UniqueConstraint(fields=["profile","week"],name="unique_league_week")]
+        indexes=[models.Index(fields=["week","tier","-points"],name="league_standings_idx")]

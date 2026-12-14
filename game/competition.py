@@ -38,7 +38,9 @@ def settle(r):
             rr.value=max(100,rr.value+delta);rr.games+=1;rr.save(update_fields=["value","games"])
             RatingChange.objects.create(rating=rr,room=r,before=previous,after=rr.value)
         locked.rating_done=True;locked.save(update_fields=["rating_done"]);r.rating_done=True
+        from .play_modes import award_league
         for p in ps:
+            award_league(p,score if p.player==r.white else 1-score)
             medals(p)
 
 def medals(p):

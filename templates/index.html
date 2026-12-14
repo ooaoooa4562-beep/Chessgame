@@ -30,7 +30,7 @@ main{width:100%;min-width:0}header>*{min-width:0}.player strong{min-width:0;over
 </style></head>
 <body data-bot="{{ bot_username }}">
 <main>
-<header><div class="logo" aria-hidden="true">♞</div><div><h1>NEX Chess</h1><small>NEXUS · шахматная арена</small></div><span style="margin-left:auto" class="pill">2.0 alpha</span></header>
+<header><div class="logo" aria-hidden="true">♞</div><div><h1>NEX Chess</h1><small>NEXUS · шахматная арена</small></div><span style="margin-left:auto" class="pill">2.1 alpha</span></header>
 <div class="preferences"><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button><button id="fullScreen">На весь экран</button></div><div id="error" class="err" role="alert"></div>
 <section id="home">
 <div class="panel hero"><small id="welcome">Добро пожаловать</small><h2>Твой следующий ход.</h2><p class="muted">Играй, тренируйся и побеждай.</p></div>
@@ -45,12 +45,12 @@ main{width:100%;min-width:0}header>*{min-width:0}.player strong{min-width:0;over
 <div class="player"><strong id="bottomName"></strong><span class="clock" id="bottomClock">--:--</span></div>
 <div id="material" class="material"></div><div id="status" class="status" aria-live="polite"></div>
 <div id="invitePanel" class="panel" hidden><h3>Ожидание соперника</h3><p class="muted">Отправь другу код или приглашение.</p><input id="roomCode" readonly><div class="row" style="margin-top:8px"><button id="copy">Копировать</button><button class="primary" id="share">Поделиться</button></div></div>
-<div class="panel"><h3>Ходы</h3><div id="moves" class="moves"></div></div><div id="reviewControls" class="stack" hidden><button id="reviewGame">Обзор партии / PGN</button></div><div id="negotiation" class="panel stack" hidden></div><button id="resign" style="width:100%">Сдаться / завершить</button>
+<div class="panel"><h3>Ходы</h3><div id="moves" class="moves"></div></div><div id="watchConsent" class="panel" hidden><label><input type="checkbox" id="allowWatch" style="width:auto"> Разрешить зрителей в этой партии</label><small id="watchInfo"></small></div><div id="reviewControls" class="stack" hidden><button id="reviewGame">Обзор партии / PGN</button></div><div id="negotiation" class="panel stack" hidden></div><button id="resign" style="width:100%">Сдаться / завершить</button>
 </section>
 <section id="history" hidden><h2>История партий</h2><div id="historyList" class="stack"></div></section>
-<section id="profile" hidden><h2>Профиль</h2><div id="profileBody"></div><div class="panel"><h3>Рейтинг Elo</h3><div id="ratingBody"></div><label for="ratingCat">Таблица лидеров</label><select id="ratingCat"><option>bullet</option><option selected>blitz</option><option>rapid</option><option>classical</option></select><label><input id="friendsOnly" type="checkbox" style="width:auto"> Только друзья</label><div id="leaderBody" class="rankings"></div></div><div class="panel"><h3>Друзья</h3><label for="friendCode">Код друга</label><div class="stack"><input id="friendCode" placeholder="Введи приватный код" autocomplete="off"><button id="addFriend">Отправить заявку</button></div><div id="friendList"></div></div></section>
-<section id="learn" hidden><h2>Школа шахмат</h2><div class="row"><button id="lessonMode">Уроки</button><button id="puzzleMode">Задачи</button></div><div id="lessonList"></div><div id="lessonArea" class="panel" hidden><h3 id="lessonTitle"></h3><p id="lessonDescription" class="muted"></p><p id="lessonTask"></p><div class="board lessonboard" id="lessonBoard" aria-label="Доска урока"></div><p id="lessonMessage" role="status"></p><button id="lessonBack" style="width:100%">К списку уроков</button></div></section><dialog id="reviewDialog"><h3>Обзор партии</h3><div id="reviewBoard" class="board reviewboard"></div><div id="reviewLabel"></div><div class="row"><button id="reviewPrev">←</button><button id="reviewNext">→</button></div><div class="panel"><h3>Анализ Stockfish</h3><div id="analysisStatus" class="muted">Выбери ход для анализа.</div><button id="analyzeMove" style="width:100%">Анализировать ход</button><div id="analysisChart"></div></div><textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea><button id="copyPgn">Копировать PGN</button><button id="closeReview">Закрыть</button></dialog></main>
-<nav><button data-tab="home" class="active"><b>⌂</b>Главная</button><button data-tab="game"><b>♞</b>Партия</button><button data-tab="history"><b>☷</b>История</button><button data-tab="profile"><b>♙</b>Профиль</button><button data-tab="learn"><b>♧</b>Уроки</button></nav>
+<section id="profile" hidden><h2>Профиль</h2><div id="profileBody"></div><div class="panel"><h3>Лиги NEX Chess</h3><div id="leagueBody"></div></div><div class="panel"><h3>Рейтинг Elo</h3><div id="ratingBody"></div><label for="ratingCat">Таблица лидеров</label><select id="ratingCat"><option>bullet</option><option selected>blitz</option><option>rapid</option><option>classical</option></select><label><input id="friendsOnly" type="checkbox" style="width:auto"> Только друзья</label><div id="leaderBody" class="rankings"></div></div><div class="panel"><h3>Друзья</h3><label for="friendCode">Код друга</label><div class="stack"><input id="friendCode" placeholder="Введи приватный код" autocomplete="off"><button id="addFriend">Отправить заявку</button></div><div id="friendList"></div></div></section>
+<section id="learn" hidden><h2>Школа шахмат</h2><div class="row"><button id="lessonMode">Уроки</button><button id="puzzleMode">Задачи</button></div><div class="panel"><h3>Испытания</h3><div class="row"><button id="rush3">Rush · 3 мин</button><button id="rush5">Rush · 5 мин</button><button id="survival">Survival</button></div><p id="runRecords" class="muted"></p><div id="runStatus" hidden><strong id="runScore"></strong><p id="runFeedback" role="status"></p><button id="endRun">Завершить испытание</button></div></div><div id="lessonList"></div><div id="lessonArea" class="panel" hidden><h3 id="lessonTitle"></h3><p id="lessonDescription" class="muted"></p><p id="lessonTask"></p><div class="board lessonboard" id="lessonBoard" aria-label="Доска урока"></div><p id="lessonMessage" role="status"></p><button id="lessonBack" style="width:100%">К списку уроков</button></div></section><section id="watch" hidden><h2>Трансляции</h2><button id="refreshWatch">Обновить список</button><div id="watchList"></div><div id="watchArea" class="panel" hidden><h3 id="watchNames"></h3><div id="watchBoard" class="board reviewboard"></div><p id="watchClocks"></p><button id="closeWatch">К списку партий</button></div></section><dialog id="reviewDialog"><h3>Обзор партии</h3><div id="reviewBoard" class="board reviewboard"></div><div id="reviewLabel"></div><div class="row"><button id="reviewPrev">←</button><button id="reviewNext">→</button></div><div class="panel"><h3>Анализ Stockfish</h3><div id="analysisStatus" class="muted">Выбери ход для анализа.</div><button id="analyzeMove" style="width:100%">Анализировать ход</button><div id="analysisChart"></div><button id="retryError" hidden>Исправить ошибку</button><div id="retryArea" hidden><div id="retryBoard" class="board reviewboard"></div><p id="retryMessage" role="status"></p><button id="closeRetry">Вернуться к анализу</button></div></div><textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea><button id="copyPgn">Копировать PGN</button><button id="closeReview">Закрыть</button></dialog></main>
+<nav><button data-tab="home" class="active"><b>⌂</b>Главная</button><button data-tab="game"><b>♞</b>Партия</button><button data-tab="history"><b>☷</b>История</button><button data-tab="profile"><b>♙</b>Профиль</button><button data-tab="learn"><b>♧</b>Уроки</button><button data-tab="watch"><b>◉</b>Смотреть</button></nav>
 <dialog id="promote"><h3>Превращение пешки</h3><div class="promotion" id="promotionOptions"></div><button id="cancelPromotion" style="margin-top:12px;width:100%">Отмена</button></dialog>
 <script>
 "use strict";
@@ -67,7 +67,7 @@ async function api(path,data){
  if(!r.ok)throw Error(j.error||"Ошибка "+r.status);
  return j;
 }
-function page(next){if(next==="game"&&!state)return;if(next!=="game")stopAnimation();tab=next;for(const n of ["home","game","history","profile","learn"])$(n).hidden=n!==next;document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x.dataset.tab===next));if(next==="history")loadHistory();if(next==="game")render();syncSocket();if(next==="profile"){loadProfile();loadRatings()}if(next==="learn")loadLessons()}
+function page(next){if(next==="game"&&!state)return;if(next!=="game")stopAnimation();tab=next;for(const n of ["home","game","history","profile","learn","watch"])$(n).hidden=n!==next;document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x.dataset.tab===next));if(next==="history")loadHistory();if(next==="game")render();syncSocket();if(next==="profile"){loadProfile();loadRatings();loadLeagues()}if(next==="learn"){loadLessons();loadRecords()}if(next==="watch")loadWatch();else watchId=""}
 function accept(s){
  const previous=state,same=previous?.id===s.id;
  if(same&&previous.moves.length>s.moves.length)return;
@@ -210,7 +210,7 @@ async function loadProfile(){if(!authReady)return;try{const [p,f]=await Promise.
 $("addFriend").onclick=()=>action(async()=>{await api("friends/request",{code:$("friendCode").value.trim()});$("friendCode").value="";await loadProfile()});
 $("openProfile").onclick=()=>page("profile");$("openLearn").onclick=()=>page("learn");
 let activeLesson=null,lessonSelection="",lessonDone=false,lessonBusy=false;
-async function loadLessons(){if(!authReady)return;try{const j=await api("lessons");$("lessonArea").hidden=true;const list=$("lessonList");list.hidden=false;list.replaceChildren();for(const l of j.items)list.append(btn((l.done?"✓ ":"♟ ")+l.title,()=>openLesson(l),"lessonpick"))}catch(e){error(e)}}
+async function loadLessons(){if(!authReady)return;if(run&&!run.finished){showRun(run);return}try{const j=await api("lessons");$("lessonArea").hidden=true;const list=$("lessonList");list.hidden=false;list.replaceChildren();for(const l of j.items)list.append(btn((l.done?"✓ ":"♟ ")+l.title,()=>openLesson(l),"lessonpick"))}catch(e){error(e)}}
 function openLesson(l){activeLesson=l;lessonSelection="";lessonDone=false;$("lessonList").hidden=true;$("lessonArea").hidden=false;$("lessonTitle").textContent=l.title;$("lessonDescription").textContent=l.description;$("lessonTask").textContent=l.task;$("lessonMessage").textContent="";drawLesson()}
 function drawLesson(){
  const l=activeLesson;if(!l)return;const b=$("lessonBoard");b.replaceChildren();const pos=parse(l.fen),targets=lessonDone?[]:l.legal.filter(m=>m.startsWith(lessonSelection)&&lessonSelection).map(m=>m.slice(2,4));
@@ -219,9 +219,10 @@ function drawLesson(){
 async function chooseLesson(sq){
  if(lessonBusy||lessonDone||!activeLesson)return;const l=activeLesson,move=l.legal.find(m=>lessonSelection&&m.slice(0,4)===lessonSelection+sq);
  if(!move){lessonSelection=l.legal.some(m=>m.startsWith(sq))&&lessonSelection!==sq?sq:"";drawLesson();return}
+ if(run&&!run.finished&&l.challenge){await submitRun(move);return}
  lessonBusy=true;try{const j=await api((l.puzzle?"puzzles/":"lessons/")+l.id+"/move",{move});if(activeLesson!==l)return;$("lessonMessage").textContent=j.message;if(j.correct){l.fen=j.fen;lessonDone=true;lessonSelection="";drawLesson()}}catch(e){error(e)}finally{lessonBusy=false}
 }
-$("lessonBack").onclick=()=>{activeLesson=null;loadLessons()};
+$("lessonBack").onclick=()=>{if(run&&!run.finished){showRun(run);return}activeLesson=null;loadLessons()};
 
 
 let suppressClickUntil=0,drag=null,premove=null,reviewFrames=[],reviewIndex=0,audioContext=null;
@@ -261,13 +262,15 @@ function renderExtras(){
  $("material").textContent+=" · Взято белыми: "+((state.captured?.white||[]).map(p=>glyph[p]).join("")||"—")+" · Взято чёрными: "+((state.captured?.black||[]).map(p=>glyph[p]).join("")||"—");
  if(premove)$("material").textContent+=" · Premove: "+premove.slice(0,4);
  $("reviewControls").hidden=!state.result;
+ const consent=$("watchConsent");consent.hidden=state.rated||!["friend","match"].includes(state.mode)||!!state.result;$("allowWatch").checked=!!state.watch_allowed;$("watchInfo").textContent=state.watch_public?"Трансляция открыта":"Оба игрока должны согласиться";
 }
 async function loadRatings(){try{const [r,l]=await Promise.all([api("ratings"),api("leaders?category="+encodeURIComponent($("ratingCat").value)+"&friends="+($("friendsOnly").checked?"1":"0"))]);const b=$("ratingBody");b.replaceChildren();for(const [c,val] of Object.entries(r.ratings))b.append(node("div",c.toUpperCase()+" · "+val,"rankrow"));const cat=$("ratingCat").value;const values=r.history.filter(x=>x.category===cat).reverse().map(x=>x.after);if(values.length){const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 300 80");svg.setAttribute("width","100%");const line=document.createElementNS(NS,"polyline"),min=Math.min(...values)-5,max=Math.max(...values)+5;line.setAttribute("points",values.map((v,i)=>(10+280*i/Math.max(1,values.length-1))+","+(70-60*(v-min)/(max-min))).join(" "));line.setAttribute("stroke","#91bc58");line.setAttribute("stroke-width","3");line.setAttribute("fill","none");svg.append(line);b.append(svg)}const list=$("leaderBody");list.replaceChildren();if(!l.items.length)list.append(node("p","Пока нет рейтинговых партий"));l.items.forEach((x,i)=>list.append(node("div",(i+1)+". "+x.name+" — "+x.rating,"rankrow")))}catch(e){error(e)}}
 $("ratingCat").onchange=loadRatings;$("friendsOnly").onchange=loadRatings;
-$("lessonMode").onclick=loadLessons;$("puzzleMode").onclick=async()=>{try{const j=await api("puzzles");$("lessonArea").hidden=true;const list=$("lessonList");list.hidden=false;list.replaceChildren();const daily=j.items.find(x=>x.id===j.daily);if(daily)list.append(btn("Задача дня",()=>openLesson({...daily}),"primary"));for(const p of j.items)list.append(btn((p.done?"✓ ":"")+p.title,()=>openLesson({...p}),"lessonpick"))}catch(e){error(e)}};
+$("lessonMode").onclick=loadLessons;$("puzzleMode").onclick=async()=>{if(run&&!run.finished){showRun(run);return}try{const j=await api("puzzles");$("lessonArea").hidden=true;const list=$("lessonList");list.hidden=false;list.replaceChildren();const daily=j.items.find(x=>x.id===j.daily);if(daily)list.append(btn("Задача дня",()=>openLesson({...daily}),"primary"));for(const p of j.items)list.append(btn((p.done?"✓ ":"")+p.title,()=>openLesson({...p}),"lessonpick"))}catch(e){error(e)}};
 let reviewRoom="",analyses=new Map(),analysisBusy=false;
 function showAnalysis(){
- const a=analyses.get(reviewIndex),box=$("analysisStatus");$("analyzeMove").disabled=analysisBusy||reviewIndex===0||!!a;
+ $("retryArea").hidden=true;retryData=null;
+ const a=analyses.get(reviewIndex),box=$("analysisStatus");$("retryError").hidden=!a||!["Inaccuracy","Mistake","Missed","Blunder"].includes(a.classification);$("analyzeMove").disabled=analysisBusy||reviewIndex===0||!!a;
  if(a)box.textContent=a.classification+" · лучший: "+a.best+" · оценка белых "+(a.white_cp/100).toFixed(2)+" · точность хода "+a.accuracy+"% · глубина "+a.depth;else box.textContent=reviewIndex===0?"Выбери ход.":"Оценка ещё не рассчитана.";
  const items=[...analyses.values()].sort((x,y)=>x.ply-y.ply),chart=$("analysisChart");chart.replaceChildren();if(!items.length)return;
  const avg=items.reduce((s,x)=>s+x.accuracy,0)/items.length;chart.append(node("p","Приблизительная точность проанализированных ходов: "+avg.toFixed(1)+"% · "+items.length+"/"+(reviewFrames.length-1),"muted"));
@@ -297,6 +300,45 @@ function tryPremove(){
  const m=premove;premove=null;
  if(state.legal.includes(m))play(m);else render();
 }
+
+let run=null,runDeadline=0,runBusy=false,watchId="",watchBusy=false,retryData=null,retrySelected="",retryBusy=false;
+async function loadRecords(){try{const j=await api("challenges/records");$("runRecords").textContent=j.records.map(x=>(x.mode==="survival"?"Survival":"Rush "+x.duration/60+" мин")+": "+x.best).join(" · ")}catch(e){error(e)}}
+function showRun(j){
+ run=j;runDeadline=j.remaining===null?0:Date.now()+j.remaining*1000;$("runStatus").hidden=false;
+ $("endRun").hidden=j.finished;$("lessonBack").hidden=!j.finished;
+ if(j.finished){activeLesson=null;$("lessonArea").hidden=true;$("lessonList").hidden=false;$("runFeedback").textContent="Испытание завершено · "+j.score+" решено";loadRecords()}
+ else if(j.item){openLesson({...j.item,challenge:true});$("lessonBack").hidden=true}
+ updateRunClock();
+}
+function updateRunClock(){
+ if(!run)return;const seconds=runDeadline?Math.max(0,Math.ceil((runDeadline-Date.now())/1000)):null;
+ $("runScore").textContent="Решено: "+run.score+" · Ошибки: "+run.mistakes+"/3"+(seconds===null?"":" · "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
+ if(!run.finished&&seconds===0&&!runBusy){runBusy=true;api("challenges/"+run.id).then(showRun).catch(error).finally(()=>runBusy=false)}
+}
+async function beginRun(mode,duration){if(runBusy)return;runBusy=true;try{$("runFeedback").textContent="";showRun(await api("challenges/start",{mode,duration}))}catch(e){error(e)}finally{runBusy=false}}
+async function submitRun(move){if(runBusy||!run||run.finished)return;runBusy=true;lessonBusy=true;try{const j=await api("challenges/"+run.id+"/move",{cursor:run.cursor,move});showRun(j);if(!j.finished)$("runFeedback").textContent=j.correct?"Верно!":"Ошибка. Следующая задача."}catch(e){error(e)}finally{lessonBusy=false;runBusy=false}}
+$("rush3").onclick=()=>beginRun("rush",180);$("rush5").onclick=()=>beginRun("rush",300);$("survival").onclick=()=>beginRun("survival",0);
+$("endRun").onclick=async()=>{if(!run||runBusy)return;runBusy=true;try{showRun(await api("challenges/"+run.id+"/stop"));$("lessonBack").hidden=false}catch(e){error(e)}finally{runBusy=false}};
+setInterval(updateRunClock,500);
+async function loadLeagues(){try{const j=await api("leagues"),b=$("leagueBody");b.replaceChildren();if(!j.eligible){b.append(node("p","Лиги доступны подтверждённым аккаунтам Telegram."));return}b.append(node("h3",j.tiers[j.tier]+" лига"),node("p","Очки: "+j.points+(j.target?" / "+j.target:" · Высшая лига")+(j.rank?" · Место "+j.rank:"")),node("small","Новая неделя: "+j.ends+" (UTC). Победа +3, ничья +1. Для повышения набери цель за неделю."));if(j.target){const bar=node("progress");bar.max=j.target;bar.value=Math.min(j.points,j.target);b.append(bar)}for(const [i,x] of j.leaders.entries())b.append(node("div",(i+1)+". "+x.name+" — "+x.points+(x.mine?" (ты)":""),"rankrow"));if(!j.leaders.length)b.append(node("p","Пока никто не набрал очков."));b.append(node("small",j.tiers.join(" → ")))}catch(e){error(e)}}
+function staticBoard(id,fen,last="",handler=null,selection="",legal=[]){
+ const b=$(id),pos=parse(fen);b.replaceChildren();const targets=legal.filter(m=>selection&&m.startsWith(selection)).map(m=>m.slice(2,4));
+ for(let r=8;r>=1;r--)for(const file of "abcdefgh"){const sq=file+r,p=pos[sq],el=node(handler?"button":"div",undefined,"sq "+((r+"abcdefgh".indexOf(file))%2?"dark":"light"));if(handler){el.type="button";el.onclick=()=>handler(sq);el.setAttribute("aria-label",sq)}if(last&&(last.slice(0,2)===sq||last.slice(2,4)===sq))el.classList.add("last");if(selection===sq)el.classList.add("selected");if(targets.includes(sq)){el.classList.add("target");if(p)el.classList.add("capture")}if(p){const d=node("div",undefined,"piece");d.append(makePiece(p));el.append(d)}b.append(el)}updatePrefs();
+}
+async function loadWatch(){if(!authReady)return;watchId="";$("watchArea").hidden=true;$("watchList").hidden=false;try{const j=await api("watch"),list=$("watchList");list.replaceChildren();if(!j.items.length)list.append(node("p","Сейчас нет открытых партий."));for(const x of j.items)list.append(btn(x.white+" — "+x.black+" · "+x.plies+" ходов",()=>{watchId=x.id;$("watchList").hidden=true;$("watchArea").hidden=false;pullWatch()},"lessonpick"))}catch(e){error(e)}}
+async function pullWatch(){if(!watchId||watchBusy||tab!=="watch")return;const id=watchId;watchBusy=true;try{const j=await api("watch/"+id);if(id!==watchId)return;$("watchNames").textContent=j.white+" — "+j.black;staticBoard("watchBoard",j.fen,j.last);const fmt=t=>Math.floor(t/60000)+":"+String(Math.floor(t/1000)%60).padStart(2,"0");$("watchClocks").textContent=(j.seconds?fmt(j.white_ms)+" / "+fmt(j.black_ms)+" · ":"")+ (j.result||("Ход: "+(j.turn==="white"?"белые":"чёрные")));if(j.result)watchId=""}catch(e){error(e);loadWatch()}finally{watchBusy=false}}
+$("refreshWatch").onclick=loadWatch;$("closeWatch").onclick=loadWatch;setInterval(pullWatch,2000);
+$("allowWatch").onchange=()=>action(async()=>{await api("room/"+state.id+"/watch",{allow:$("allowWatch").checked});accept(await api("room/"+state.id))});
+$("retryError").onclick=async()=>{try{const id=reviewRoom,ply=reviewIndex,j=await api("room/"+id+"/retry?ply="+ply);if(reviewRoom!==id||reviewIndex!==ply)return;retryData={...j,id,ply};retrySelected="";$("retryArea").hidden=false;$("analysisStatus").textContent="Найди лучший ход вместо ошибки.";$("retryMessage").textContent="Выбери фигуру и ход.";renderRetry()}catch(e){error(e)}};
+function renderRetry(){if(retryData)staticBoard("retryBoard",retryData.fen,"",chooseRetry,retrySelected,retryData.legal)}
+async function chooseRetry(sq){if(!retryData||retryBusy)return;const d=retryData,options=d.legal.filter(m=>retrySelected&&m.slice(0,4)===retrySelected+sq);
+ if(!options.length){retrySelected=d.legal.some(m=>m.startsWith(sq))&&retrySelected!==sq?sq:"";renderRetry();return}
+ if(options.length>1){const box=$("retryMessage");box.replaceChildren(node("span","Выбери превращение:"));for(const m of options)box.append(btn(glyph[m[4]],()=>sendRetry(d,m)));return}
+ await sendRetry(d,options[0]);
+}
+async function sendRetry(d,move){if(retryBusy||retryData!==d)return;retryBusy=true;try{const j=await api("room/"+d.id+"/retry/move",{ply:d.ply,move});if(retryData!==d)return;$("retryMessage").textContent=j.message;if(j.correct){d.fen=j.fen;d.legal=[];retrySelected="";renderRetry()}}catch(e){error(e)}finally{retryBusy=false}}
+$("closeRetry").onclick=()=>showAnalysis();
+
 let socket=null,socketRoom="",socketRetry=0,polling=false,dirty=false,lastPull=0;
 function syncSocket(){
  const id=tab==="game"&&state?state.id:"";

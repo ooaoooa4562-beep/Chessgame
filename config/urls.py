@@ -1,5 +1,5 @@
 from django.urls import path
-from game import views, social, competition, analysis
+from game import views, social, competition, analysis, play_modes
 urlpatterns = [
  path("", views.home), path("health", views.health), path("api/auth", views.auth),
  path("api/new", views.new), path("api/join", views.join),
@@ -14,4 +14,8 @@ urlpatterns = [
  path("api/puzzles",competition.puzzle_list),path("api/puzzles/<slug:key>/move",competition.puzzle_move),
  path("api/room/<uuid:code>/replay",competition.replay),path("api/active",competition.active),
  path("api/room/<uuid:code>/analysis",analysis.cached),path("api/room/<uuid:code>/analysis/move",analysis.move_analysis),
+ path("api/challenges/start",play_modes.start_run),path("api/challenges/records",play_modes.run_records),
+ path("api/challenges/<uuid:code>",play_modes.run_status),path("api/challenges/<uuid:code>/move",play_modes.run_move),path("api/challenges/<uuid:code>/stop",play_modes.stop_run),
+ path("api/leagues",play_modes.leagues),path("api/watch",play_modes.watch_list),path("api/watch/<uuid:code>",play_modes.watch),path("api/room/<uuid:code>/watch",play_modes.watch_consent),
+ path("api/room/<uuid:code>/retry",analysis.retry_position),path("api/room/<uuid:code>/retry/move",analysis.retry_move),
 ]

@@ -89,3 +89,36 @@ def move_analysis(request,code):
     except (OSError,chess.engine.EngineError,TimeoutError,ValueError):
         return err("Анализ временно недоступен",503)
     finally:ENGINE_SLOT.release()
+
+@require_GET
+def retry_position(request,code):
+    uid=player(request)
+    if not uid:return err("Сначала войдите",401)
+    r=accessible(uid,code)
+    if not r:return err("Партия не найдена",404)
+    try:i=int(request.GET.get("ply",""))
+    except ValueError:return err("Неверный ход")
+    a=MoveAnalysis.objects.filter(room=r,ply=i).first()
+    if not a or not 1<=i<=len(r.moves) or a.data.get("classification") not in ("Inaccuracy","Mistake","Missed","Blunder"):return err("Сначала проанализируй ошибку",404)
+    b=chess.Board()
+    for uci in r.moves[:i-1]:b.push_uci(uci)
+    return JsonResponse({"fen":b.fen(),"legal":[m.uci() for m in b.legal_moves],"captures":[m.uci() for m in b.legal_moves if b.is_capture(m)],"turn":"white" if b.turn else "black"})
+
+@require_POST
+def retry_move(request,code):
+    uid=player(request)
+    if not uid:return err("Сначала войдите",401)
+    r=accessible(uid,code)
+    if not r:return err("Партия не найдена",404)
+    data=body(request);i=data.get("ply")
+    if type(i) is not int or not 1<=i<=len(r.moves):return err("Неверный ход")
+    a=MoveAnalysis.objects.filter(room=r,ply=i).first()
+    if not a or a.data.get("classification") not in ("Inaccuracy","Mistake","Missed","Blunder"):return err("Сначала проанализируй ошибку",404)
+    b=chess.Board()
+    for uci in r.moves[:i-1]:b.push_uci(uci)
+    try:m=chess.Move.from_uci(data.get("move",""))
+    except (ValueError,TypeError):return err("Некорректный ход")
+    if m not in b.legal_moves:return err("Недопустимый ход")
+    correct=m.uci()==a.data.get("best_uci")
+    b.push(m)
+    return JsonResponse({"correct":correct,"fen":b.fen(),"message":"Отлично! Это лучший ход по сохранённому анализу." if correct else "Это допустимый ход, но не найденный движком лучший. Попробуй ещё."})

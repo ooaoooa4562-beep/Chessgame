@@ -124,3 +124,66 @@ class ChessTests(TestCase):
             self.assertEqual(r.status_code,200)
             self.assertIn(name,r.json()["black"])
         self.assertEqual(self.post("new",{"mode":"bot","seconds":0,"level":99}).status_code,400)
+
+    def test_challenge_duplicate_and_three_errors(self):
+        import chess
+        from .models import PuzzleRun
+        from .play_modes import catalog
+        j=self.post("challenges/start",{"mode":"survival"}).json()
+        path="challenges/"+j["id"]+"/move"
+        for n in range(3):
+            b=chess.Board(j["item"]["fen"])
+            solution=catalog()[j["item"]["id"]][1]
+            wrong=next(m.uci() for m in b.legal_moves if m.uci()!=solution)
+            j=self.post(path,{"cursor":n,"move":wrong}).json()
+            self.assertEqual(j["mistakes"],n+1)
+            if n==0:self.assertEqual(self.post(path,{"cursor":0,"move":wrong}).status_code,409)
+        self.assertTrue(j["finished"])
+        self.assertEqual(j["score"],0)
+
+    def test_rush_expiry(self):
+        from django.utils import timezone
+        from .models import PuzzleRun
+        from datetime import timedelta
+        j=self.post("challenges/start",{"mode":"rush","duration":180}).json()
+        PuzzleRun.objects.filter(pk=j["id"]).update(deadline=timezone.now()-timedelta(seconds=1))
+        self.assertTrue(self.client.get("/api/challenges/"+j["id"]).json()["finished"])
+
+    def test_spectators_consent(self):
+        a=self.post("new",{"mode":"friend","seconds":0}).json()
+        other,viewer=Client(),Client()
+        self.post("auth",{"initData":""},other);self.post("auth",{"initData":""},viewer)
+        self.post("join",{"id":a["id"]},other)
+        path="room/"+a["id"]+"/watch";url="/api/watch/"+a["id"]
+        self.assertEqual(viewer.get(url).status_code,404)
+        self.post(path,{"allow":True})
+        self.assertEqual(viewer.get(url).status_code,404)
+        self.post(path,{"allow":True},other)
+        self.assertEqual(viewer.get(url).status_code,200)
+        self.assertEqual(self.post("room/"+a["id"]+"/move",{"move":"e2e4","ply":0},viewer).status_code,404)
+        self.post(path,{"allow":False},other)
+        self.assertEqual(viewer.get(url).status_code,404)
+
+    def test_league_points_and_promotion(self):
+        from .models import Profile,Room,LeagueWeek
+        from .competition import settle
+        from .play_modes import monday,week_for
+        from datetime import timedelta
+        a=Profile.objects.create(player="tg:901",name="A")
+        b=Profile.objects.create(player="tg:902",name="B")
+        LeagueWeek.objects.create(profile=a,week=monday()-timedelta(days=7),tier=0,points=12)
+        r=Room.objects.create(white=a.pk,black=b.pk,white_name="A",black_name="B",mode="match",rated=True,result="1-0")
+        settle(r);settle(r)
+        row=LeagueWeek.objects.get(profile=a,week=monday())
+        self.assertEqual((row.tier,row.points),(1,3))
+
+    def test_retry_error(self):
+        from .models import MoveAnalysis
+        r=self.post("new",{"mode":"local","seconds":0}).json()
+        path="room/"+r["id"]
+        self.post(path+"/move",{"move":"e2e4","ply":0})
+        self.post(path+"/resign",{})
+        MoveAnalysis.objects.create(room_id=r["id"],ply=1,data={"classification":"Mistake","best_uci":"d2d4"})
+        self.assertEqual(self.client.get("/api/"+path+"/retry?ply=1").status_code,200)
+        self.assertFalse(self.post(path+"/retry/move",{"ply":1,"move":"e2e4"}).json()["correct"])
+        self.assertTrue(self.post(path+"/retry/move",{"ply":1,"move":"d2d4"}).json()["correct"])
