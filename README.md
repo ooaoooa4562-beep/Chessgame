@@ -21,3 +21,6 @@ Puzzle Rush (3 or 5 minutes) and Survival (untimed) use server-owned shuffled un
 
 ## 2.1.1 audit
 Fixes premature draw claims, timeout settlement, zero-move rating farming, strict malformed input handling, queue cancellation, matching serialization on PostgreSQL, theme square colors, promotion in training and premove, timeout recovery, spectator clock finalization and PGN name escaping. Regression tests cover castling/en passant, threefold claim, invalid JSON values, rating settlement and cancellation. A complete browser/Telegram/device test run is still required.
+
+## 2.1.2 responsiveness
+Pointer-up handles taps and drag/drop in one event path; keyboard activation remains supported. Visual prediction updates immediately with authoritative server confirmation and rollback/resync on rejection. Animations last 85ms without blocking input; piece nodes and move history are reused. Cached board and replay calculations and a lazy reusable Stockfish reduce repeated work. Strongest three search budgets remain unchanged. Real-device latency still needs verification.

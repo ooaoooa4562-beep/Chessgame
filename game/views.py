@@ -1,4 +1,5 @@
-import os, json, hmac, hashlib, time, uuid
+import os, json, hmac, hashlib, time, uuid, threading, atexit
+from functools import lru_cache
 from urllib.parse import parse_qsl
 import chess
 import chess.engine
@@ -14,16 +15,43 @@ from . import competition
 from .realtime import notify
 
 BOT_LEVELS = {
-    1: ("Новичок",1,0.185,None),
-    3: ("Любитель",3,0.255,None),
-    5: ("Средний",5,0.325,None),
-    8: ("Опытный",8,0.43,None),
-    12: ("Эксперт",12,0.57,None),
-    18: ("Мастер",18,0.78,None),
+    1: ("Новичок",1,0.08,None),
+    3: ("Любитель",3,0.12,None),
+    5: ("Средний",5,0.18,None),
+    8: ("Опытный",8,0.25,None),
+    12: ("Эксперт",12,0.40,None),
+    18: ("Мастер",18,0.65,None),
     19: ("Кошмар",19,1.1,18),
     20: ("Непредсказуемый",20,1.8,22),
     21: ("Невозможный",20,3.0,None),
 }
+
+_bot_lock=threading.Lock()
+_bot_engine=None
+def close_bot():
+    global _bot_engine
+    if _bot_engine is not None:
+        try:_bot_engine.close()
+        except Exception:pass
+        _bot_engine=None
+atexit.register(close_bot)
+
+def engine_reply(r,b):
+    global _bot_engine
+    with _bot_lock:
+        try:
+            if _bot_engine is None:
+                _bot_engine=chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5)
+            label,skill,budget,depth=BOT_LEVELS[r.level]
+            _bot_engine.configure({"Skill Level":skill,"Threads":1,"Hash":16})
+            if r.seconds:
+                _,remaining=clock(r,b,timezone.now())
+                if remaining<=0:return None
+                budget=min(budget,max(.02,remaining/1000-.08))
+            return _bot_engine.play(b,chess.engine.Limit(time=budget,depth=depth),game=str(r.pk)).move
+        except (OSError,chess.engine.EngineError,TimeoutError):
+            close_bot()
+            raise
 
 def err(message, status=400):
     return JsonResponse({"error":message},status=status)
@@ -41,7 +69,7 @@ def home(request):
     return response
 
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.1.1"})
+    return JsonResponse({"ok":True,"version":"2.1.2"})
 
 @require_POST
 def auth(request):
@@ -78,11 +106,14 @@ def auth(request):
 def player(request):
     return request.session.get("player","")
 
-def board(r):
+@lru_cache(maxsize=128)
+def cached_board(moves):
     b=chess.Board()
-    for uci in r.moves:
-        b.push_uci(uci)
+    for uci in moves:b.push_uci(uci)
     return b
+
+def board(r):
+    return cached_board(tuple(r.moves)).copy(stack=True)
 
 def parse_move(value):
     if not isinstance(value,str) or len(value) not in (4,5):raise ValueError("Invalid move")
@@ -104,17 +135,13 @@ def tick(r,b,now):
         r.result="1/2-1/2" if b.has_insufficient_material(winner) else ("0-1" if w==0 else "1-0")
         r.save(update_fields=["white_ms","black_ms","result"]);competition.settle(r);notify(r.pk)
 
-def payload(r,uid):
-    if r.result:
-        competition.settle(r)
-        # Unrated achievements are recorded when the participant opens a finished game.
-    b=board(r)
-    w,k=clock(r,b,timezone.now())
+@lru_cache(maxsize=128)
+def replay_info(moves):
     replay=chess.Board()
     san=[]
     frames=[]
     captured={"white":[],"black":[]}
-    for i,uci in enumerate(r.moves):
+    for i,uci in enumerate(moves):
         m=chess.Move.from_uci(uci)
         san.append(replay.san(m))
         if replay.is_capture(m):
@@ -126,15 +153,28 @@ def payload(r,uid):
             kingside=replay.is_kingside_castling(m)
             paths.append(chess.square_name(chess.square(7 if kingside else 0,rank))+chess.square_name(chess.square(5 if kingside else 3,rank)))
         replay.push(m)
-        if i>=len(r.moves)-2:
+        if i>=len(moves)-2:
             frames.append({"ply":i+1,"fen":replay.fen(),"uci":uci,"paths":paths})
+    return san,frames,captured
+
+@lru_cache(maxsize=128)
+def position_info(moves):
+    b=cached_board(moves).copy(stack=True)
+    legal=list(b.legal_moves)
+    return b.fen(),b.is_check(),[m.uci() for m in legal],[m.uci() for m in legal if b.is_capture(m)],b.can_claim_draw()
+
+def payload(r,uid):
+    if r.result:competition.settle(r)
+    moves=tuple(r.moves);b=board(r)
+    w,k=clock(r,b,timezone.now())
+    san,frames,captured=replay_info(moves)
+    fen,check,all_legal,all_captures,claim=position_info(moves)
     color="white" if uid==r.white else "black" if uid==r.black else ""
     can_move=not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
-    legal=list(b.legal_moves) if can_move else []
-    return {"id":str(r.id),"fen":b.fen(),"turn":"white" if b.turn else "black","color":color,
+    return {"id":str(r.id),"fen":fen,"turn":"white" if b.turn else "black","color":color,
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
-      "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
-      "claim_draw":bool(can_move and b.can_claim_draw()),"moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
+      "legal":all_legal if can_move else [],"captures":all_captures if can_move else [],"frames":frames,"can_move":can_move,
+      "claim_draw":bool(can_move and claim),"moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":check,"result":r.result,
       "watch_allowed":r.watch_white if uid==r.white else r.watch_black,"watch_public":r.watch_white and r.watch_black and not r.rated,"white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
       "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
       "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
@@ -231,13 +271,7 @@ def move(request,code):
         finish_move(r,b,m,now)
         if r.mode=="bot" and not r.result:
             try:
-                with chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5) as engine:
-                    label,skill,budget,depth=BOT_LEVELS[r.level]
-                    engine.configure({"Skill Level":skill,"Threads":1,"Hash":16})
-                    if r.seconds:
-                        _, remaining=clock(r,b,timezone.now())
-                        budget=min(budget,max(0.02,remaining/1000-0.08))
-                    reply=engine.play(b,chess.engine.Limit(time=budget,depth=depth)).move
+                reply=engine_reply(r,b)
                 tick(r,b,timezone.now())
                 if not r.result:
                     if reply is None or reply not in b.legal_moves:raise chess.engine.EngineError("Invalid engine move")

@@ -245,3 +245,26 @@ class ChessTests(TestCase):
         tick(r,board(r),timezone.now())
         self.assertEqual(r.result,"0-1")
         self.assertEqual(RatingChange.objects.filter(room=r).count(),2)
+
+    def test_cached_position_isolation(self):
+        from .views import board,position_info,replay_info
+        r=Room(moves=["e2e4"])
+        b=board(r);b.push_uci("e7e5")
+        self.assertEqual(len(board(r).move_stack),1)
+        self.assertEqual(position_info(tuple(r.moves))[0],board(r).fen())
+        self.assertEqual(replay_info(tuple(r.moves))[0],["e4"])
+
+    def test_real_bot_move(self):
+        import os,shutil
+        from .views import close_bot
+        engine=os.getenv("STOCKFISH_PATH","/usr/games/stockfish")
+        if not os.path.isfile(engine) and not shutil.which(engine):self.skipTest("Stockfish not installed")
+        try:
+            r=self.post("new",{"mode":"bot","seconds":0,"level":1}).json()
+            response=self.post("room/"+r["id"]+"/move",{"move":"e2e4","ply":0})
+            self.assertEqual(response.status_code,200)
+            r=response.json()
+            self.assertEqual(len(r["moves"]),2)
+            self.assertEqual(r["turn"],"white")
+            self.assertTrue(r["can_move"])
+        finally:close_bot()
