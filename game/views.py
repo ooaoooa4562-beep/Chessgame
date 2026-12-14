@@ -9,7 +9,7 @@ from django.shortcuts import render
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
-from .models import Room
+from .models import Room, Profile
 
 def err(message, status=400):
     return JsonResponse({"error":message},status=status)
@@ -56,6 +56,7 @@ def auth(request):
     elif not request.session.get("player"):
         request.session["player"]="guest:"+uuid.uuid4().hex
         request.session["name"]="Гость"
+    Profile.objects.update_or_create(player=request.session["player"],defaults={"name":request.session["name"]})
     return JsonResponse({"name":request.session["name"]})
 
 def player(request):
@@ -107,7 +108,10 @@ def payload(r,uid):
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
       "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
       "moves":san,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
-      "white_ms":w,"black_ms":k,"seconds":r.seconds}
+      "white_ms":w,"black_ms":k,"seconds":r.seconds,
+      "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
+      "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
+      "rematch_room":str(r.rematch_room) if r.rematch_room else ""}
 
 @require_POST
 def new(request):
@@ -180,6 +184,7 @@ def move(request,code):
         try:m=chess.Move.from_uci(data.get("move",""))
         except (ValueError,TypeError):return err("Некорректный ход")
         if m not in b.legal_moves:return err("Недопустимый ход")
+        if r.draw_by and r.draw_by!=uid:r.draw_by=""
         finish_move(r,b,m,now)
         if r.mode=="bot" and not r.result:
             try:

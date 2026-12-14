@@ -16,3 +16,22 @@ class Room(models.Model):
     started = models.DateTimeField(null=True)
     result = models.CharField(max_length=40, blank=True)
     created = models.DateTimeField(auto_now_add=True)
+
+    draw_by = models.CharField(max_length=80, blank=True)
+    rematch_by = models.CharField(max_length=80, blank=True)
+    rematch_room = models.UUIDField(null=True, blank=True)
+
+class Profile(models.Model):
+    player = models.CharField(max_length=80, primary_key=True)
+    code = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    name = models.CharField(max_length=100)
+    lessons = models.JSONField(default=list)
+    created = models.DateTimeField(auto_now_add=True)
+
+class Friendship(models.Model):
+    sender = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="sent_requests")
+    receiver = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="received_requests")
+    accepted = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["sender","receiver"],name="unique_friend_request")]

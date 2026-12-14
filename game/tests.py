@@ -38,3 +38,41 @@ class ChessTests(TestCase):
         self.assertEqual(r["legal"],[])
     def test_invalid_auth(self):
         self.assertIn(self.post("auth",{"initData":"fake=1"}).status_code,(403,503))
+
+    def test_social_draw_rematch(self):
+        r=self.post("new",{"mode":"friend","seconds":0}).json()
+        other=Client()
+        self.post("auth",{"initData":""},other)
+        self.post("join",{"id":r["id"]},other)
+        path="room/"+r["id"]
+        self.assertEqual(self.post(path+"/draw",{"action":"offer"}).json()["draw_offer"],"mine")
+        self.assertEqual(self.post(path+"/draw",{"action":"accept"}).status_code,409)
+        self.assertEqual(self.post(path+"/draw",{"action":"accept"},other).json()["result"],"1/2-1/2")
+        self.assertEqual(self.post(path+"/rematch",{"action":"offer"}).json()["rematch_offer"],"mine")
+        new=self.post(path+"/rematch",{"action":"accept"},other).json()["rematch_room"]
+        self.assertTrue(new)
+        self.assertEqual(other.get("/api/room/"+new).json()["color"],"white")
+        self.assertEqual(self.client.get("/api/room/"+new).json()["color"],"black")
+
+    def test_friend_consent(self):
+        other=Client()
+        self.post("auth",{"initData":""},other)
+        code=other.get("/api/profile").json()["code"]
+        self.assertEqual(self.post("friends/request",{"code":code}).status_code,200)
+        incoming=other.get("/api/friends").json()["items"][0]
+        self.assertEqual(incoming["status"],"incoming")
+        path="friends/"+str(incoming["id"])+"/action"
+        self.assertEqual(self.post(path,{"action":"accept"}).status_code,403)
+        self.assertEqual(self.post(path,{"action":"accept"},other).status_code,200)
+        self.assertEqual(self.client.get("/api/profile").json()["friends"],1)
+
+    def test_lessons(self):
+        import chess
+        from .social import LESSONS
+        for key,title,desc,fen,solutions,task in LESSONS:
+            b=chess.Board(fen)
+            self.assertTrue(b.is_valid(),key)
+            self.assertIn(chess.Move.from_uci(solutions[0]),b.legal_moves)
+            r=self.post("lessons/"+key+"/move",{"move":solutions[0]}).json()
+            self.assertTrue(r["correct"],key)
+        self.assertEqual(self.client.get("/api/profile").json()["learned"],len(LESSONS))
