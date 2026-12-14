@@ -1,5 +1,15 @@
 __pycache__/
-*.pyc
-*.sqlite3
+*.py[cod]
+*.sqlite3*
 .env
+.env.*
+!.env.example
 .venv/
+.coverage*
+htmlcov/
+staticfiles/
+.ruff_cache/
+test-results/
+node_modules/
+*.log
+.DS_Store
