@@ -9,6 +9,7 @@ urlpatterns = [
  path("api/friends/request",social.friend_request),path("api/friends/<int:pk>",social.friend_profile),
  path("api/friends/<int:pk>/action",social.friend_action),
  path("api/room/<uuid:code>/draw",social.draw),path("api/room/<uuid:code>/rematch",social.rematch),
+ path("api/lessons/<slug:key>/hint",social.lesson_hint),path("api/puzzles/<slug:key>/hint",competition.puzzle_hint),
  path("api/lessons",social.lessons),path("api/lessons/<slug:key>/move",social.lesson_move),
  path("api/ratings",competition.ratings),path("api/leaders",competition.leaders),
  path("api/puzzles",competition.puzzle_list),path("api/puzzles/<slug:key>/move",competition.puzzle_move),

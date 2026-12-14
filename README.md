@@ -30,3 +30,6 @@ Tap moves glide over 160ms; actual SVG piece follows pointer with requestAnimati
 
 ## 2.1.4 compositor board
 Main-board pieces use transform-only positioning and 230ms compositor glides for every move. Pointer samples apply directly with cached board geometry and preserved grab offset. Unchanged polls skip board marker and UI reconstruction. Multiple missed frames animate in sequence; active drags survive an opponent move if the held piece is unchanged. Animation explicitly on/off follows the in-app preference; CSS transition fallback for WebViews. Telegram vertical swipe conflicts disabled when supported. Real-device FPS/latency not measured.
+
+## 2.2.0 localization and quality of life
+Russian, English and Latin-script Uzbek locale, stored on device. Interface, standard API messages, lessons, puzzle labels and league labels translated; chess notation and custom player names are preserved. New local preferences: coordinates, legal hints, last move, check, captured material, move list, haptics, animation speed, contrast, focus, low clock warning; connection status; history search, mode/result filters and favorites; PGN download, FEN copy, autoplay and study hints. No schema changes. Favorites/preferences are local only and limited to retrieved history. No hints in timed challenges via UI. Browser performance requires device verification.

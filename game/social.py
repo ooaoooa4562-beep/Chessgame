@@ -164,3 +164,10 @@ def lesson_move(request,key):
         if key not in p.lessons:p.lessons=[*p.lessons,key];p.save(update_fields=["lessons"])
         competition.medals(p)
     return JsonResponse({"correct":True,"fen":b.fen(),"message":"Отлично! Урок пройден."})
+
+@require_GET
+def lesson_hint(request,key):
+    if not me(request):return err("Сначала войдите",401)
+    row=next((r for r in LESSONS if r[0]==key),None)
+    if not row:return err("Урок не найден",404)
+    return JsonResponse({"square":row[4][0][:2]})

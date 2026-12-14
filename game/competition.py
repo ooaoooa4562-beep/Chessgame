@@ -183,3 +183,11 @@ def active(request):
             tick(r,board(r),timezone.now())
             if not r.result:return JsonResponse({"id":str(r.pk)})
     return JsonResponse({"id":None})
+
+@require_GET
+def puzzle_hint(request,key):
+    p=user(request)
+    if not p:return error("Сначала войдите",401)
+    row=next((r for r in puzzles() if r[0]==key),None)
+    if not row:return error("Задача не найдена",404)
+    return JsonResponse({"square":row[2][:2]})

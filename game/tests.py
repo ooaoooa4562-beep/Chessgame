@@ -268,3 +268,16 @@ class ChessTests(TestCase):
             self.assertEqual(r["turn"],"white")
             self.assertTrue(r["can_move"])
         finally:close_bot()
+
+    def test_study_hints_do_not_complete_tasks(self):
+        from .models import Profile, PuzzleResult
+        from .competition import puzzles
+        response=self.client.get("/api/lessons/pawn/hint")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()["square"],"e2")
+        key,fen,solution=puzzles()[0]
+        response=self.client.get("/api/puzzles/"+key+"/hint")
+        self.assertEqual(response.json()["square"],solution[:2])
+        self.assertEqual(PuzzleResult.objects.count(),0)
+        self.assertEqual(self.client.get("/api/puzzles/unknown/hint").status_code,404)
+        self.assertEqual(Client().get("/api/lessons/pawn/hint").status_code,401)

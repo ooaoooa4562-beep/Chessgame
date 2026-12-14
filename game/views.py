@@ -69,7 +69,7 @@ def home(request):
     return response
 
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.1.4"})
+    return JsonResponse({"ok":True,"version":"2.2.0"})
 
 @require_POST
 def auth(request):
