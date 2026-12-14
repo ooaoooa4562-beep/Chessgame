@@ -9,3 +9,5 @@ Includes local chess, online rooms, automatic matchmaking, computer play, timers
 
 ## 2.0 alpha (stage 1)
 Adds optional rated Telegram matchmaking, four Elo pools (800, K=32), idempotent rating history, increment and custom clocks, persistent medals, 50 generated and validated mate-in-one endgames, daily puzzle, replay/PGN export, themes, drag input, sound and active game restoration. Rematches are unrated. Rating pools use base + 40 increments. No third-party artwork. HTTP polling remains; WebSockets, analysis, tournaments, Chess960, PGN import, premoves and browser/device QA are not yet complete. Synthetic endgames are educational, not games from a puzzle corpus. 
+
+Stage 2 adds Django Channels notifications, reconnect and HTTP fallback, exact capture history and server-validated premoves. Single-process deployment uses an in-memory layer; REDIS_URL enables a shared layer. Docker build runs Django checks and tests before publishing. No Redis service purchased.

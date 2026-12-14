@@ -5,5 +5,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends stockfish && rm
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+RUN DEBUG=1 DATABASE_URL=sqlite:////tmp/nexchess-ci.sqlite3 python manage.py check && DEBUG=1 DATABASE_URL=sqlite:////tmp/nexchess-ci.sqlite3 python manage.py test --noinput
 EXPOSE 10000
-CMD ["sh","-c","python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-10000} --workers 2 --threads 4 --timeout 60"]
+CMD ["sh","-c","python manage.py migrate --noinput && daphne -b 0.0.0.0 -p ${PORT:-10000} config.asgi:application"]

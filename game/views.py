@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
 from . import competition
+from .realtime import notify
 
 def err(message, status=400):
     return JsonResponse({"error":message},status=status)
@@ -83,7 +84,7 @@ def tick(r,b,now):
         r.white_ms,r.black_ms=w,k
         winner=chess.BLACK if w==0 else chess.WHITE
         r.result="1/2-1/2" if b.has_insufficient_material(winner) else ("0-1" if w==0 else "1-0")
-        r.save(update_fields=["white_ms","black_ms","result"])
+        r.save(update_fields=["white_ms","black_ms","result"]);notify(r.pk)
 
 def payload(r,uid):
     if r.result:
@@ -94,9 +95,13 @@ def payload(r,uid):
     replay=chess.Board()
     san=[]
     frames=[]
+    captured={"white":[],"black":[]}
     for i,uci in enumerate(r.moves):
         m=chess.Move.from_uci(uci)
         san.append(replay.san(m))
+        if replay.is_capture(m):
+            victim=replay.piece_at(m.to_square) if not replay.is_en_passant(m) else chess.Piece(chess.PAWN,not replay.turn)
+            if victim:captured["white" if replay.turn else "black"].append(victim.symbol())
         paths=[uci[:4]]
         if replay.is_castling(m):
             rank=chess.square_rank(m.from_square)
@@ -111,7 +116,7 @@ def payload(r,uid):
     return {"id":str(r.id),"fen":b.fen(),"turn":"white" if b.turn else "black","color":color,
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,
       "legal":[m.uci() for m in legal],"captures":[m.uci() for m in legal if b.is_capture(m)],"frames":frames,"can_move":can_move,
-      "moves":san,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
+      "moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":b.is_check(),"result":r.result,
       "white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
       "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
       "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
@@ -139,7 +144,7 @@ def new(request):
                 r=next((x for x in candidates[:30] if abs(competition.rating_value(x.white,cat)-own)<=200),None)
             else:r=candidates.first()
             if r:
-                r.black=uid;r.black_name=name;r.started=timezone.now();r.save()
+                r.black=uid;r.black_name=name;r.started=timezone.now();r.save();notify(r.pk)
                 return JsonResponse(payload(r,uid))
             existing=Room.objects.filter(mode="match",white=uid,black="",seconds=seconds,increment=increment,rated=rated,result="").first()
             if existing:return JsonResponse(payload(existing,uid))
@@ -159,7 +164,7 @@ def join(request):
         if not r:return err("Комната не найдена",404)
         if uid in (r.white,r.black):return JsonResponse(payload(r,uid))
         if r.black or r.result or r.rated:return err("Комната уже занята или рейтинговая",409)
-        r.black=uid;r.black_name=request.session["name"];r.started=timezone.now();r.save()
+        r.black=uid;r.black_name=request.session["name"];r.started=timezone.now();r.save();notify(r.pk)
         return JsonResponse(payload(r,uid))
 
 @require_GET
@@ -210,7 +215,7 @@ def move(request,code):
             except (OSError,chess.engine.EngineError,TimeoutError):
                 transaction.set_rollback(True)
                 return err("Stockfish недоступен",503)
-        r.save()
+        r.save();notify(r.pk)
         return JsonResponse(payload(r,uid))
 
 @require_POST
@@ -224,7 +229,7 @@ def resign(request,code):
         if not r.result:
             r.white_ms,r.black_ms=clock(r,b,timezone.now())
             r.result=("0-1" if b.turn else "1-0") if r.mode=="local" else ("0-1" if uid==r.white else "1-0")
-            r.save()
+            r.save();notify(r.pk)
         return JsonResponse(payload(r,uid))
 
 @require_GET

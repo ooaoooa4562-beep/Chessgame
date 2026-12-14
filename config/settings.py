@@ -23,3 +23,11 @@ CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
+
+ASGI_APPLICATION = "config.asgi.application"
+# In-memory channel layer is safe only with one ASGI process. Configure
+# REDIS_URL before scaling to several instances or processes.
+if os.getenv("REDIS_URL"):
+    CHANNEL_LAYERS={"default":{"BACKEND":"channels_redis.core.RedisChannelLayer","CONFIG":{"hosts":[os.environ["REDIS_URL"]]}}}
+else:
+    CHANNEL_LAYERS={"default":{"BACKEND":"channels.layers.InMemoryChannelLayer"}}

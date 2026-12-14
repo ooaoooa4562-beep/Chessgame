@@ -3,3 +3,5 @@ python-chess>=1.999,<2
 gunicorn>=23,<24
 dj-database-url>=2.3,<4
 psycopg[binary]>=3.2,<4
+channels[daphne]>=4.2,<5
+channels-redis>=4.2,<5

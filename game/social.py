@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from .models import Profile, Friendship, Room
 from . import competition
+from .realtime import notify
 from .views import player, body, err, payload, board, clock, tick
 
 def me(request):
@@ -95,7 +96,7 @@ def draw(request,code):
             r.draw_by=""
         elif action=="cancel" and r.draw_by==uid:r.draw_by=""
         else:return err("Предложение изменилось",409)
-        r.save()
+        r.save();notify(r.pk)
         return JsonResponse(payload(r,uid))
 
 @require_POST
@@ -120,7 +121,7 @@ def rematch(request,code):
                 white_name=r.black_name if swap else r.white_name,black_name=r.white_name if swap else r.black_name,
                 mode=r.mode,level=r.level,seconds=r.seconds,increment=r.increment,rated=False,white_ms=r.seconds*1000,black_ms=r.seconds*1000,started=timezone.now())
             r.rematch_room=new.id;r.rematch_by=""
-        r.save(update_fields=["rematch_by","rematch_room"])
+        r.save(update_fields=["rematch_by","rematch_room"]);notify(r.pk)
         return JsonResponse(payload(r,uid))
 
 LESSONS=[

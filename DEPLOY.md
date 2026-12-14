@@ -7,3 +7,5 @@
 6. Откройте мини-приложение в Telegram. Сервер проверяет подпись initData; в обычном браузере используется гостевой профиль.
 Для локального запуска: pip install -r requirements.txt; DEBUG=1 python manage.py migrate; DEBUG=1 python manage.py runserver. Для Stockfish задайте STOCKFISH_PATH, если исполняемый файл находится не в /usr/games/stockfish.
 Первая версия использует HTTP polling, не WebSocket; Neon необходим для сохранения на Render. Elo, турниры, анализ партии и тесты реального Telegram-сеанса пока не реализованы.
+
+2.0 uses Daphne ASGI and Channels. Render free single-instance mode can use in-memory channel layer; configure REDIS_URL before increasing process/instance count. HTTP polling backs up notifications. Docker build runs checks and tests on a separate SQLite test database before starting production migrations. Ratings are opt-in only for verified Telegram accounts, 800 initial Elo, K=32, time classes base + 40 increments. Rematches are unrated. No existing data is deleted.
