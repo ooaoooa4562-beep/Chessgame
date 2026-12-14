@@ -31,12 +31,19 @@ class LegacyDataTest(TransactionTestCase):
         )
         q = Player.objects.create(player="tg:222", name="Саша")
         apps.get_model("game", "Friendship").objects.create(sender=p, receiver=q, accepted=True)
-        game = dict(white=q.pk, black=p.pk, white_name=q.name, black_name=p.name, mode="friend")
+        game = {
+            "white": q.pk,
+            "black": p.pk,
+            "white_name": q.name,
+            "black_name": p.name,
+            "mode": "friend",
+        }
         history = Room.objects.create(**game, result="0-1", moves=["f2f3", "e7e5", "g2g4", "d8h4"])
         live = Room.objects.create(**game, moves=["d2d4"], started=timezone.now(), black_ms=42000)
         executor = MigrationExecutor(connection)
         executor.migrate(latest)
-        from .models import Medal, Profile, RatingChange, Room as CurrentRoom
+        from .models import Medal, Profile, RatingChange
+        from .models import Room as CurrentRoom
 
         player = Profile.objects.get(pk=p.pk)
         self.assertEqual(player.code, p.code)

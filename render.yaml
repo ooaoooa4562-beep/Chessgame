@@ -9,7 +9,16 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      # Existing Blueprints must add this secret in the Dashboard before deploying.
+      - key: REDIS_URL
+        sync: false
       - key: BOT_TOKEN
         sync: false
       - key: BOT_USERNAME
         sync: false
+      - key: ENGINE_SLOTS
+        value: "1"
+      - key: ENGINE_HASH_MB
+        value: "12"
+      - key: DB_POOL_SIZE
+        value: "5"

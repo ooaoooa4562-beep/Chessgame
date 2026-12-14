@@ -1,174 +1,372 @@
-import uuid
-import chess
-from django.db import transaction
+import re
+
+from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import JsonResponse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
-from .models import Profile, Friendship, Room
-from .views import player, body, err, payload, board, clock, tick
 
-def me(request):
-    uid=player(request)
-    if not uid:return None
-    p,_=Profile.objects.get_or_create(player=uid,defaults={"name":request.session.get("name","Игрок")})
-    return p
+from . import access, events, rewards, rules
+from .api import Problem, endpoint, identifier, need, number, text_field
+from .models import Block, Friendship, Medal, Profile, Rating, Room
+from .rules import POOLS
+from .security import cached, throttle
+from .views import summary
 
-def public(p, own=False):
-    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").exclude(result="").exclude(moves=[])
-    played=games.count()
-    wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")).count()
-    draws=games.filter(result="1/2-1/2").count()
-    mates=sum(1 for r in games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")) if board(r).is_checkmate())
-    friends=Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count()
-    learned=len(set(p.lessons))
-    achievements=[
-      ("first_game","Первый ход","♟","Заверши первую партию",played,1),
-      ("first_win","Первая победа","🥉","Выиграй одну партию",wins,1),
-      ("five_wins","Победитель","🥈","Выиграй пять партий",wins,5),
-      ("ten_wins","Мастер побед","🥇","Выиграй десять партий",wins,10),
-      ("first_mate","Шах и мат","👑","Поставь мат сопернику",mates,1),
-      ("marathon","Марафонец","🏅","Сыграй двадцать партий",played,20),
-      ("friend","Командный игрок","🤝","Добавь друга",friends,1),
-      ("student","Ученик","🎓","Пройди все уроки",learned,len(LESSONS)),
-    ]
-    data={"name":p.name,"played":played,"wins":wins,"draws":draws,"losses":played-wins-draws,"friends":friends,"learned":learned,
-      "achievements":[{"id":a,"title":b,"icon":c,"description":d,"progress":min(e,f),"target":f,"unlocked":e>=f} for a,b,c,d,e,f in achievements]}
-    if own:data["code"]=str(p.code)
+
+def identity(p):
+    return {
+        "name": p.name,
+        "handle": p.handle,
+        "avatar": p.avatar,
+        "online": bool(cached("get", "online:" + p.pk)) if p.show_online else None,
+    }
+
+
+def public(p, own=False, pool="blitz", page=1):
+    s = p.stats
+    played, wins, draws = (s.get(k, 0) for k in ("played", "wins", "draws"))
+    friend_count = len(access.friends(p.pk))
+    data = {
+        **identity(p),
+        "played": played,
+        "wins": wins,
+        "draws": draws,
+        "losses": played - wins - draws,
+        "win_rate": round(wins * 100 / played, 1) if played else 0,
+        "friends": friend_count,
+        "learned": len(set(p.lessons)),
+        "solved": s.get("solved", 0),
+        "ratings": rewards.ratings(p),
+        "achievements": rewards.awards(p),
+    }
+    if own:
+        changes = list(
+            p.changes.filter(pool=pool)
+            .order_by("-created", "-pk")
+            .values("before", "after", "created", "room_id")[(page - 1) * 100 : page * 100 + 1]
+        )
+        data.update(
+            code=str(p.code),
+            visibility=p.visibility,
+            show_online=p.show_online,
+            allow_requests=p.allow_requests,
+            telegram=p.pk.startswith("tg:"),
+            changes=list(reversed(changes[:100])),
+            more=len(changes) > 100,
+            pool=pool,
+        )
     return data
 
-@require_GET
-def profile(request):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    return JsonResponse(public(p,True))
 
-@require_GET
-def friends(request):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    rows=Friendship.objects.filter(Q(sender=p)|Q(receiver=p)).select_related("sender","receiver").order_by("-created")
-    return JsonResponse({"items":[{"id":r.id,"name":(r.receiver if r.sender_id==p.player else r.sender).name,
-      "status":"accepted" if r.accepted else "outgoing" if r.sender_id==p.player else "incoming"} for r in rows]})
+@endpoint("GET POST")
+def profile(request, uid, data):
+    pool = data.get("pool", "blitz")
+    need(pool in POOLS, "Неизвестная категория")
+    if request.method == "POST":
+        try:
+            with transaction.atomic():
+                p = Profile.objects.select_for_update().get(pk=uid)
+                if "handle" in data:
+                    handle = text_field(data, "handle", 24).lower()
+                    need(
+                        re.fullmatch(r"[a-z][a-z0-9_]{2,23}", handle)
+                        and handle not in ("stockfish", "admin", "nex"),
+                        "Имя должно начинаться с латинской буквы и содержать 3–24 знака. Допустимы цифры и _",
+                    )
+                    p.handle = handle
+                if "visibility" in data:
+                    need(
+                        data["visibility"] in ("public", "friends", "private"),
+                        "Проверьте видимость",
+                    )
+                    p.visibility = data["visibility"]
+                for field in ("show_online", "allow_requests"):
+                    if field in data:
+                        need(type(data[field]) is bool, "Проверьте настройки")
+                        setattr(p, field, data[field])
+                p.save()
+        except IntegrityError:
+            raise Problem("Имя уже занято", 409) from None
+    else:
+        p = Profile.objects.get(pk=uid)
+    return public(p, True, pool, number(data, "page", 1, 1, 10000))
 
-@require_GET
-def friend_profile(request,pk):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    f=Friendship.objects.filter(Q(sender=p)|Q(receiver=p),pk=pk,accepted=True).select_related("sender","receiver").first()
-    if not f:return err("Друг не найден",404)
-    return JsonResponse(public(f.receiver if f.sender_id==p.player else f.sender))
 
-@require_POST
-def friend_request(request):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    try:code=uuid.UUID(str(body(request).get("code","")))
-    except ValueError:return err("Неверный код друга")
-    target=Profile.objects.filter(code=code).first()
-    if not target or target.player==p.player:return err("Игрок не найден")
-    with transaction.atomic():
-        list(Profile.objects.select_for_update().filter(pk__in=[p.player,target.player]).order_by("pk"))
-        row=Friendship.objects.filter(Q(sender=p,receiver=target)|Q(sender=target,receiver=p)).first()
-        if row:return err("Заявка или дружба уже существует",409)
-        Friendship.objects.create(sender=p,receiver=target)
-    return JsonResponse({"ok":True})
+@endpoint()
+def leaders(request, uid, data):
+    pool = data.get("pool", "blitz")
+    need(pool in POOLS, "Неизвестная категория")
+    page = number(data, "page", 1, 1, 10000)
+    query = Rating.objects.filter(pool=pool, games__gt=0).exclude(profile_id__in=access.blocks(uid))
+    if data.get("friends") == "1":
+        query = query.filter(profile_id__in=access.friends(uid) | {uid})
+    rows = list(
+        query.select_related("profile").order_by("-value", "-games", "profile__handle")[
+            (page - 1) * 50 : page * 50 + 1
+        ]
+    )
+    return {
+        "pool": pool,
+        "more": len(rows) > 50,
+        "items": [
+            {
+                "place": i + (page - 1) * 50 + 1,
+                "name": r.profile.name,
+                "handle": r.profile.handle,
+                "avatar": r.profile.avatar,
+                "value": r.value,
+                "games": r.games,
+                "me": r.profile_id == uid,
+            }
+            for i, r in enumerate(rows[:50])
+        ],
+    }
 
-@require_POST
-def friend_action(request,pk):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    action=body(request).get("action")
-    with transaction.atomic():
-        f=Friendship.objects.select_for_update().filter(Q(sender=p)|Q(receiver=p),pk=pk).first()
-        if not f:return err("Заявка не найдена",404)
-        if action=="accept" and f.receiver_id==p.player and not f.accepted:
-            f.accepted=True;f.save(update_fields=["accepted"])
-        elif action=="remove":f.delete()
-        else:return err("Недопустимое действие",403)
-    return JsonResponse({"ok":True})
 
-@require_POST
-def draw(request,code):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
-    action=body(request).get("action")
-    with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        b=board(r);now=timezone.now();tick(r,b,now)
-        if r.result or not r.black or r.mode not in ("friend","match"):return err("Ничья по соглашению доступна в активной онлайн-партии",409)
-        if action=="offer" and not r.draw_by:r.draw_by=uid
-        elif action in ("accept","decline") and r.draw_by and r.draw_by!=uid:
-            if action=="accept":
-                r.white_ms,r.black_ms=clock(r,b,now);r.result="1/2-1/2"
-            r.draw_by=""
-        elif action=="cancel" and r.draw_by==uid:r.draw_by=""
-        else:return err("Предложение изменилось",409)
-        r.save()
-        return JsonResponse(payload(r,uid))
+@endpoint()
+def friends(request, uid, data):
+    rows = (
+        Friendship.objects.filter(Q(sender_id=uid) | Q(receiver_id=uid))
+        .select_related("sender", "receiver")
+        .order_by("-created")
+    )
+    invites = Room.objects.filter(
+        invited=uid, black="", result="", deadline__gt=timezone.now()
+    ).exclude(white__in=access.blocks(uid))
+    return {
+        "items": [
+            {
+                "id": r.id,
+                **identity(r.receiver if r.sender_id == uid else r.sender),
+                "status": "accepted"
+                if r.accepted
+                else "outgoing"
+                if r.sender_id == uid
+                else "incoming",
+            }
+            for r in rows
+        ],
+        "invites": [summary(r, uid) for r in invites],
+        "blocked": list(
+            Block.objects.filter(owner_id=uid).values_list("target__handle", flat=True)
+        ),
+    }
 
-@require_POST
-def rematch(request,code):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
-    action=body(request).get("action")
-    with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        if not r.result or not r.black:return err("Сначала завершите партию",409)
-        if r.rematch_room:return JsonResponse(payload(r,uid))
-        if action=="offer" and r.mode in ("local","bot"):create=True
-        elif action=="offer" and not r.rematch_by:r.rematch_by=uid;create=False
-        elif action=="accept" and r.rematch_by and r.rematch_by!=uid:create=True
-        elif action=="decline" and r.rematch_by and r.rematch_by!=uid:r.rematch_by="";create=False
-        elif action=="cancel" and r.rematch_by==uid:r.rematch_by="";create=False
-        else:return err("Предложение изменилось",409)
-        if create:
-            swap=r.mode in ("friend","match")
-            new=Room.objects.create(white=r.black if swap else r.white,black=r.white if swap else r.black,
-                white_name=r.black_name if swap else r.white_name,black_name=r.white_name if swap else r.black_name,
-                mode=r.mode,level=r.level,seconds=r.seconds,white_ms=r.seconds*1000,black_ms=r.seconds*1000,started=timezone.now())
-            r.rematch_room=new.id;r.rematch_by=""
-        r.save(update_fields=["rematch_by","rematch_room"])
-        return JsonResponse(payload(r,uid))
 
-LESSONS=[
- ("pawn","Пешка","Пешка движется прямо, а берёт по диагонали. С начальной клетки можно пройти две.","rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",["e2e4"],"Передвинь пешку e2 на e4."),
- ("knight","Конь","Конь ходит буквой Г и может перепрыгивать фигуры.","rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",["g1f3"],"Выведи коня g1 на f3."),
- ("bishop","Слон","Слон движется по диагоналям.","4k3/8/8/8/8/8/8/2B1K3 w - - 0 1",["c1g5"],"Передвинь слона c1 на g5."),
- ("rook","Ладья","Ладья движется по горизонтали и вертикали.","4k3/8/8/8/8/8/8/R3K3 w - - 0 1",["a1a7"],"Передвинь ладью a1 на a7."),
- ("queen","Ферзь","Ферзь сочетает ходы ладьи и слона.","4k3/8/8/8/8/8/8/3QK3 w - - 0 1",["d1h5"],"Передвинь ферзя d1 на h5."),
- ("king","Король","Король ходит на одну клетку и не может идти под шах.","4k3/8/8/8/8/8/8/4K3 w - - 0 1",["e1e2"],"Передвинь короля e1 на e2."),
- ("capture","Взятие","Пешка может взять чужую фигуру на соседней диагональной клетке.","4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",["e4d5"],"Возьми чёрную пешку d5."),
- ("castle","Рокировка","При короткой рокировке король переходит на g1, ладья — на f1.","4k3/8/8/8/8/8/8/4K2R w K - 0 1",["e1g1"],"Сделай короткую рокировку."),
- ("mate","Мат","Мат — шах, от которого нет законного спасения.","7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",["f7g7"],"Поставь мат ходом ферзя на g7."),
+@endpoint()
+def friend_profile(request, uid, data, pk):
+    row = (
+        Friendship.objects.filter(Q(sender_id=uid) | Q(receiver_id=uid), pk=pk, accepted=True)
+        .select_related("sender", "receiver")
+        .first()
+    )
+    need(row, "Друг не найден", 404)
+    return public(row.receiver if row.sender_id == uid else row.sender)
+
+
+def target(data):
+    if "handle" in data:
+        handle = text_field(data, "handle", 25).lstrip("@").lower()
+        person = Profile.objects.filter(handle=handle).first()
+    else:
+        person = Profile.objects.filter(code=identifier(data.get("code"))).first()
+    need(person, "Игрок не найден", 404)
+    return person
+
+
+@endpoint("POST")
+@transaction.atomic
+def friend_request(request, uid, data):
+    throttle("friend:" + uid, 20, 3600)
+    other = target(data)
+    need(other.pk != uid, "Нельзя добавить себя")
+    people = rewards.locked_players([uid, other.pk])
+    need(
+        people[other.pk].allow_requests and not access.blocked(uid, other.pk),
+        "Заявки недоступны",
+        403,
+    )
+    need(
+        not Friendship.objects.filter(access.friendship(uid, other.pk)).exists(),
+        "Заявка или дружба уже существует",
+        409,
+    )
+    Friendship.objects.create(sender_id=uid, receiver=other)
+    events.tell(other.pk, "friend")
+    return {"ok": True}
+
+
+@endpoint("POST")
+@transaction.atomic
+def friend_action(request, uid, data, pk):
+    row = Friendship.objects.filter(Q(sender_id=uid) | Q(receiver_id=uid), pk=pk).first()
+    need(row, "Заявка не найдена", 404)
+    people = rewards.locked_players([row.sender_id, row.receiver_id])
+    row = Friendship.objects.select_for_update().filter(pk=pk).first()
+    need(row, "Заявка изменилась", 409)
+    action = data.get("action")
+    if action == "accept" and row.receiver_id == uid and not row.accepted:
+        row.accepted = True
+        row.save(update_fields=["accepted"])
+        for p in people.values():
+            p.stats["friends"] = max(p.stats.get("friends", 0), len(access.friends(p.pk)))
+            rewards.save_progress(p)
+    elif action == "remove":
+        row.delete()
+    else:
+        raise Problem("Недопустимое действие", 403)
+    events.tell(next(key for key in people if key != uid), "friend")
+    return {"ok": True}
+
+
+@endpoint("POST")
+@transaction.atomic
+def block(request, uid, data):
+    other = target(data)
+    need(other.pk != uid, "Нельзя заблокировать себя")
+    rewards.locked_players([uid, other.pk])
+    if data.get("action") == "block":
+        Block.objects.get_or_create(owner_id=uid, target=other)
+        Friendship.objects.filter(access.friendship(uid, other.pk)).delete()
+        Room.objects.filter(
+            Q(white=uid, invited=other.pk) | Q(white=other.pk, invited=uid), result="", black=""
+        ).update(result="*", ending="cancelled", finished=timezone.now(), deadline=None)
+    elif data.get("action") == "unblock":
+        Block.objects.filter(owner_id=uid, target=other).delete()
+    else:
+        raise Problem("Неизвестное действие")
+    return {"ok": True}
+
+
+@endpoint("GET POST")
+def notifications(request, uid, data):
+    current = Medal.objects.filter(profile_id=uid, seen=False)
+    if request.method == "POST":
+        keys = data.get("keys")
+        need(
+            isinstance(keys, list)
+            and len(keys) <= len(rewards.AWARDS)
+            and all(isinstance(k, str) and k in rewards.TITLES for k in keys),
+            "Проверьте список наград",
+        )
+        current.filter(key__in=keys).update(seen=True)
+    return {
+        "items": [
+            {"id": m.key, "title": rewards.TITLES[m.key]}
+            for m in current.order_by("created")
+            if m.key in rewards.TITLES
+        ]
+    }
+
+
+LESSONS = [
+    (
+        "pawn",
+        "Пешка",
+        "Пешка движется прямо, а берёт по диагонали. С начальной клетки можно пройти две.",
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ["e2e4"],
+        "Передвинь пешку e2 на e4.",
+    ),
+    (
+        "knight",
+        "Конь",
+        "Конь ходит буквой Г и может перепрыгивать фигуры.",
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        ["g1f3"],
+        "Выведи коня g1 на f3.",
+    ),
+    (
+        "bishop",
+        "Слон",
+        "Слон движется по диагоналям.",
+        "4k3/8/8/8/8/8/8/2B1K3 w - - 0 1",
+        ["c1g5"],
+        "Передвинь слона c1 на g5.",
+    ),
+    (
+        "rook",
+        "Ладья",
+        "Ладья движется по горизонтали и вертикали.",
+        "4k3/8/8/8/8/8/8/R3K3 w - - 0 1",
+        ["a1a7"],
+        "Передвинь ладью a1 на a7.",
+    ),
+    (
+        "queen",
+        "Ферзь",
+        "Ферзь сочетает ходы ладьи и слона.",
+        "4k3/8/8/8/8/8/8/3QK3 w - - 0 1",
+        ["d1h5"],
+        "Передвинь ферзя d1 на h5.",
+    ),
+    (
+        "king",
+        "Король",
+        "Король ходит на одну клетку и не может идти под шах.",
+        "4k3/8/8/8/8/8/8/4K3 w - - 0 1",
+        ["e1e2"],
+        "Передвинь короля e1 на e2.",
+    ),
+    (
+        "capture",
+        "Взятие",
+        "Пешка может взять чужую фигуру на соседней диагональной клетке.",
+        "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1",
+        ["e4d5"],
+        "Возьми чёрную пешку d5.",
+    ),
+    (
+        "castle",
+        "Рокировка",
+        "При короткой рокировке король переходит на g1, ладья — на f1.",
+        "4k3/8/8/8/8/8/8/4K2R w K - 0 1",
+        ["e1g1"],
+        "Сделай короткую рокировку.",
+    ),
+    (
+        "mate",
+        "Мат",
+        "Мат — шах, от которого нет законного спасения.",
+        "7k/5Q2/6K1/8/8/8/8/8 w - - 0 1",
+        ["f7g7"],
+        "Поставь мат ходом ферзя на g7.",
+    ),
 ]
-def lesson_data(row):
-    key,title,description,fen,solutions,task=row
-    b=chess.Board(fen)
-    return {"id":key,"title":title,"description":description,"task":task,"fen":fen,
-       "legal":[m.uci() for m in b.legal_moves],"captures":[m.uci() for m in b.legal_moves if b.is_capture(m)]}
 
-@require_GET
-def lessons(request):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    return JsonResponse({"items":[{**lesson_data(row),"done":row[0] in p.lessons} for row in LESSONS]})
 
-@require_POST
-def lesson_move(request,key):
-    p=me(request)
-    if not p:return err("Сначала войдите",401)
-    row=next((r for r in LESSONS if r[0]==key),None)
-    if not row:return err("Урок не найден",404)
-    b=chess.Board(row[3])
-    try:m=chess.Move.from_uci(body(request).get("move",""))
-    except (ValueError,TypeError):return err("Некорректный ход")
-    if m not in b.legal_moves:return err("Недопустимый ход")
-    if m.uci() not in row[4]:return JsonResponse({"correct":False,"message":"Ход допустим, но попробуй выполнить задание."})
+@endpoint()
+def lessons(request, uid, data):
+    learned = Profile.objects.get(pk=uid).lessons
+    return {
+        "items": [
+            {
+                "id": key,
+                "title": title,
+                "description": desc,
+                "fen": fen,
+                **rules.options(rules.position(fen)),
+                "done": key in learned,
+                "task": task,
+            }
+            for key, title, desc, fen, solution, task in LESSONS
+        ]
+    }
+
+
+@endpoint("POST")
+@transaction.atomic
+def lesson_move(request, uid, data, key):
+    row = next((r for r in LESSONS if r[0] == key), None)
+    need(row, "Урок не найден", 404)
+    b = rules.position(row[3])
+    m = rules.legal(b, data.get("move"))
+    if m.uci() not in row[4]:
+        return {"correct": False, "message": row[2] + " " + row[5]}
+    p = Profile.objects.select_for_update().get(pk=uid)
+    if key not in p.lessons:
+        p.lessons.append(key)
+        p.save(update_fields=["lessons"])
+        p.stats["learned"] = len(set(p.lessons))
+        rewards.save_progress(p)
     b.push(m)
-    with transaction.atomic():
-        p=Profile.objects.select_for_update().get(pk=p.pk)
-        if key not in p.lessons:p.lessons=[*p.lessons,key];p.save(update_fields=["lessons"])
-    return JsonResponse({"correct":True,"fen":b.fen(),"message":"Отлично! Урок пройден."})
+    return {"correct": True, "fen": b.fen(), "message": "Урок пройден."}
