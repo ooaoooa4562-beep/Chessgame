@@ -27,3 +27,6 @@ Pointer-up handles taps and drag/drop in one event path; keyboard activation rem
 
 ## 2.1.3 Smooth Touch
 Tap moves glide over 160ms; actual SVG piece follows pointer with requestAnimationFrame, with 130ms landing and 140ms return for invalid drops. Input remains non-blocking and optimistic server-validated. Drag is canceled on pointer cancellation, blur, board flip, position change or leaving game. Reduced-motion preference disables easing but preserves direct drag.
+
+## 2.1.4 compositor board
+Main-board pieces use transform-only positioning and 230ms compositor glides for every move. Pointer samples apply directly with cached board geometry and preserved grab offset. Unchanged polls skip board marker and UI reconstruction. Multiple missed frames animate in sequence; active drags survive an opponent move if the held piece is unchanged. Animation explicitly on/off follows the in-app preference; CSS transition fallback for WebViews. Telegram vertical swipe conflicts disabled when supported. Real-device FPS/latency not measured.

@@ -30,10 +30,17 @@ main{width:100%;min-width:0}header>*{min-width:0}.player strong{min-width:0;over
 .row>*{overflow-wrap:anywhere}.preferences button{min-width:0}.sq.checked{background:#df6860}.sq.premove{background:#c77c70!important}nav button{min-width:0;overflow-wrap:anywhere}@media(max-width:360px){main{padding-left:8px;padding-right:8px}.panel{padding:11px}.row{gap:6px}nav{padding-left:2px;padding-right:2px}nav button{font-size:10px;padding:5px 1px}.preferences{gap:4px}}
 .board,.board .sq{touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}.board .pieces,.board .pieces *,.board .coord{pointer-events:none}#game:not([hidden]){animation:none}
 .board .piece.dragging{z-index:10!important;will-change:transform;filter:drop-shadow(0 5px 4px #0005)}.board .sq.drag-hover{box-shadow:inset 0 0 0 3px #ffffff99}.board .sq.drag-hover.target{box-shadow:inset 0 0 0 4px #f3da6e}
+/* Dedicated compositor layer: no per-frame layout, shadows, or grid updates. */
+#board .pieces{contain:layout paint;isolation:isolate}
+#board .piece{left:0;top:0;transition:none;backface-visibility:hidden}
+#board .piece svg{filter:none}
+#board .piece.dragging{filter:none;will-change:transform;z-index:12!important}
+#board .piece.moving{will-change:transform}
+#board .sq.drag-hover{box-shadow:inset 0 0 0 3px #ffffffaa}
 </style></head>
 <body data-bot="{{ bot_username }}">
 <main>
-<header><div class="logo" aria-hidden="true">♞</div><div><h1>NEX Chess</h1><small>NEXUS · шахматная арена</small></div><span style="margin-left:auto" class="pill">2.1.3</span></header>
+<header><div class="logo" aria-hidden="true">♞</div><div><h1>NEX Chess</h1><small>NEXUS · шахматная арена</small></div><span style="margin-left:auto" class="pill">2.1.4</span></header>
 <div class="preferences"><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button><button id="fullScreen">На весь экран</button></div><div id="error" class="err" role="alert"></div>
 <section id="home">
 <div class="panel hero"><small id="welcome">Добро пожаловать</small><h2>Твой следующий ход.</h2><p class="muted">Играй, тренируйся и побеждай.</p></div>
@@ -75,11 +82,20 @@ function accept(s){
  const previous=state,same=previous?.id===s.id;
  if(same&&(previous.moves.length>s.moves.length||(previous.result&&!s.result)))return;
  const predicted=preview;preview=null;
- if(!same){cancelDrag(false);stopAnimation();selected="";premove=null;moveListKey="";if($("promote").open)$("promote").close();flipped=s.color==="black"}
+ if(!same){cancelDrag(false);stopAnimation();selected="";premove=null;moveListKey="";renderKey="";if($("promote").open)$("promote").close();flipped=s.color==="black"}
  state=s;received=Date.now();const delta=same?s.moves.length-previous.moves.length:0;
- if(!same||delta||s.result){cancelDrag(false);selected="";if($("promote").open)$("promote").close()}
+ if(!same||delta||s.result){
+  // Keep a held piece through an opponent move if the exact piece is still there.
+  if(drag&&same&&!s.result&&parse(s.fen)[drag.sq]===drag.item?.p&&drag.item){drag.ply=s.moves.length;selected=drag.sq}
+  else{cancelDrag(false);selected=""}
+  if($("promote").open)$("promote").close();
+ }
  if(s.result)premove=null;
- if(delta>0){if(!predicted||delta>1)playSound(s);const last=(s.frames||[]).find(f=>f.ply===s.moves.length);if(tab==="game"&&last&&paintedFen&&placement(paintedFen)!==placement(s.fen))paint(s.fen,last.paths,last.uci,true)}
+ if(delta>0){
+  if(!predicted||delta>1)playSound(s);
+  const frames=(s.frames||[]).filter(f=>f.ply>previous.moves.length+(predicted?1:0));
+  if(tab==="game"&&frames.length&&paintedFen&&placement(paintedFen)!==placement(s.fen))animateFrames(frames);
+ }
  render();syncSocket();tryPremove();
 }
 function parse(fen){const out={};fen.split(" ")[0].split("/").forEach((row,r)=>{let f=0;for(const ch of row){if(/\d/.test(ch))f+=Number(ch);else out["abcdefgh"[f++]+(8-r)]=ch}});return out}
@@ -100,12 +116,12 @@ function makePiece(p){
  if(!white)for(const detail of group.querySelectorAll('[fill="none"]'))detail.setAttribute("stroke","#9ba3a1");
  svg.append(group);return svg;
 }
-let cells=new Map(),pieceLayer=null,orientation=null,paintedFen="",animationToken=0,animating=false,pieceNodes=new Map(),pieceAnimations=[],preview=null,moveListKey="";
+let cells=new Map(),pieceLayer=null,orientation=null,paintedFen="",pieceNodes=new Map(),preview=null,moveListKey="",markerKey="",renderKey="",lastClockText={},visualQueue=[],visualTimer=null,visualEpoch=0;
 function coordinates(sq){const f="abcdefgh".indexOf(sq[0]),r=Number(sq[1]);return flipped?[7-f,r-1]:[f,8-r]}
 function ensureBoard(){
  if(orientation===flipped&&cells.size===64)return;
  cancelDrag(false);
- const b=$("board");b.replaceChildren();cells=new Map();pieceNodes=new Map();orientation=flipped;paintedFen="";
+ const b=$("board");b.replaceChildren();cells=new Map();pieceNodes=new Map();orientation=flipped;paintedFen="";markerKey="";
  const ranks=flipped?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1],files=flipped?"hgfedcba":"abcdefgh";
  for(const [ri,r] of ranks.entries())for(const [fi,f] of [...files].entries()){
   const sq=f+r,el=document.createElement("button");el.type="button";el.dataset.square=sq;
@@ -117,6 +133,7 @@ function ensureBoard(){
  pieceLayer=document.createElement("div");pieceLayer.className="pieces";pieceLayer.setAttribute("aria-hidden","true");b.append(pieceLayer);
 }
 function markers(fen,last,interactive){
+ const key=[placement(fen),last,interactive,selected,premove,state.check,state.turn,state.legal.join(","),state.captures?.join(",")].join("|");if(key===markerKey)return;markerKey=key;
  const pos=parse(fen),targets=new Set(interactive&&selected?state.legal.filter(m=>m.startsWith(selected)).map(m=>m.slice(2,4)):[]);
  const captures=new Set(interactive&&selected?(state.captures||[]).filter(m=>m.startsWith(selected)).map(m=>m.slice(2,4)):[]);
  for(const [sq,el] of cells){
@@ -130,37 +147,68 @@ function markers(fen,last,interactive){
  }
 }
 function placement(fen){return fen.split(" ")[0]}
-function reducedMotion(){return document.body.classList.contains("no-motion")||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches}
-function cancelPiece(item){if(item?.anim){try{item.anim.cancel()}catch(_){}item.anim=null}}
-function glide(item,dx,dy,duration=150,unit="%"){
- cancelPiece(item);const el=item.el;
- el.style.transform="";el.style.zIndex="";
- if(reducedMotion()||typeof el.animate!=="function"||(!dx&&!dy))return;
- el.style.zIndex="4";
- const anim=el.animate([{transform:"translate3d("+dx+unit+","+dy+unit+",0)"},{transform:"translate3d(0,0,0)"}],{duration,easing:"cubic-bezier(.22,.7,.2,1)"});
- item.anim=anim;anim.finished.then(()=>{if(item.anim===anim){item.anim=null;el.style.zIndex=""}}).catch(()=>{});
+function reducedMotion(){return pref("motion","on")==="off"}
+function transform(x,y,unit="%"){return "translate3d("+x+unit+","+y+unit+",0)"}
+function homeTransform(item){return transform(item.x*100,item.y*100)}
+function cancelPiece(item){
+ if(!item)return;
+ if(item.anim){try{item.anim.cancel()}catch(_){}item.anim=null}
+ if(item.timer){clearTimeout(item.timer);item.timer=null}
+ item.el.style.transition="";item.el.classList.remove("moving");
+}
+function glide(item,start,duration=220){
+ cancelPiece(item);const el=item.el,end=homeTransform(item);el.style.transform=end;el.style.zIndex="";
+ if(reducedMotion()||start===end)return;
+ el.style.zIndex="4";el.classList.add("moving");
+ const cleanup=()=>{el.style.transition="";el.style.zIndex="";el.classList.remove("moving")};
+ if(typeof el.animate==="function"){
+  try{const anim=el.animate([{transform:start},{transform:end}],{duration,easing:"cubic-bezier(.2,.65,.35,1)"});item.anim=anim;anim.finished.then(()=>{if(item.anim===anim){item.anim=null;cleanup()}}).catch(()=>{});return}catch(_){}
+ }
+ // CSS transition fallback for WebViews with incomplete Web Animations support.
+ el.style.transform=start;void el.offsetWidth;el.style.transition="transform "+duration+"ms cubic-bezier(.2,.65,.35,1)";el.style.transform=end;
+ item.timer=setTimeout(()=>{item.timer=null;cleanup()},duration+35);
 }
 function paint(fen,paths=[],last="",interactive=true){
  ensureBoard();markers(fen,last,interactive);
  if(paintedFen&&placement(paintedFen)===placement(fen)){paintedFen=fen;return}
- paintedFen=fen;
- const pos=parse(fen),destinations=new Map(paths.map(m=>[m.slice(2,4),m.slice(0,2)])),old=pieceNodes,next=new Map(),used=new Set(),origin=dropOrigin;
+ paintedFen=fen;const pos=parse(fen),destinations=new Map(paths.map(m=>[m.slice(2,4),m.slice(0,2)])),old=pieceNodes,next=new Map(),used=new Set(),origin=dropOrigin;
  dropOrigin=null;
  for(const [sq,p] of Object.entries(pos)){
   const from=destinations.get(sq);let item=from?old.get(from):old.get(sq);
-  if(!item||item.p!==p||used.has(item.el)){item={p,el:document.createElement("div"),anim:null};item.el.className="piece";item.el.append(makePiece(p));pieceLayer.append(item.el)}
-  used.add(item.el);next.set(sq,item);const [x,y]=coordinates(sq),el=item.el;
-  el.dataset.square=sq;el.style.left=(x*12.5)+"%";el.style.top=(y*12.5)+"%";
-  if(from){const [fx,fy]=coordinates(from);
-   if(origin?.from===from&&origin?.to===sq){const rect=$("board").getBoundingClientRect();const w=rect.width/8,h=rect.height/8;glide(item,(fx-x)*w+origin.dx,(fy-y)*h+origin.dy,130,"px")}
-   else glide(item,(fx-x)*100,(fy-y)*100,160);
-  }else if(!item.anim&&!el.classList.contains("dragging")){el.style.zIndex="";el.style.transform=""}
+  const [x,y]=coordinates(sq);const existing=!!item&&item.p===p&&!used.has(item.el);
+  let start=null;
+  if(from){const [fx,fy]=coordinates(from);start=origin?.from===from&&origin?.to===sq?transform(origin.px,origin.py,"px"):transform(fx*100,fy*100)}
+  if(!existing){item={p,el:document.createElement("div"),anim:null,timer:null,x,y};item.el.className="piece";item.el.append(makePiece(p));pieceLayer.append(item.el)}
+  // If a moving piece is moved again before the first glide ends, continue from
+  // its actual displayed transform rather than jumping back to its old square.
+  if(existing&&from&&item.anim&&!origin){try{const current=getComputedStyle(item.el).transform;if(current&&current!=="none")start=current}catch(_){}}
+  used.add(item.el);next.set(sq,item);item.x=x;item.y=y;item.el.dataset.square=sq;
+  if(from)glide(item,start,origin?.from===from&&origin?.to===sq?150:230);
+  else if(!existing){item.el.style.transform=homeTransform(item)}
  }
  for(const item of old.values())if(!used.has(item.el)){cancelPiece(item);item.el.remove()}
  pieceNodes=next;
 }
-function stopAnimation(){animationToken++;animating=false;for(const item of pieceNodes.values())cancelPiece(item);pieceAnimations=[]}
-function drawBoard(){if(!state)return;if(preview&&preview.id===state.id)paint(preview.fen,preview.paths,preview.move,false);else paint(state.fen,[],state.last,true)}
+function clearVisualQueue(){
+ visualEpoch++;visualQueue=[];if(visualTimer!==null){clearTimeout(visualTimer);visualTimer=null}
+}
+function stopAnimation(){clearVisualQueue();for(const item of pieceNodes.values()){cancelPiece(item);item.el.style.transform=homeTransform(item);item.el.style.zIndex=""}}
+function drawBoard(){if(!state)return;if(preview&&preview.id===state.id)paint(preview.fen,preview.paths,preview.move,false);else if(visualQueue.length||visualTimer!==null){markers(paintedFen||state.fen,state.last,false)}else paint(state.fen,[],state.last,true)}
+function animateFrames(frames){
+ clearVisualQueue();
+ const actual=paintedFen&&placement(paintedFen);
+ visualQueue=frames.filter((f,i)=>!(i===0&&actual===placement(f.fen)));
+ if(!visualQueue.length){drawBoard();return}
+ const epoch=visualEpoch;
+ function step(){
+  if(epoch!==visualEpoch)return;
+  const frame=visualQueue.shift();if(!frame){visualTimer=null;drawBoard();return}
+  paint(frame.fen,frame.paths,frame.uci,visualQueue.length===0);
+  if(visualQueue.length){visualTimer=setTimeout(()=>{visualTimer=null;step()},reducedMotion()?0:155)}
+  else {visualTimer=null;drawBoard()}
+ }
+ step();
+}
 function previewMove(s,move){
  const pos=parse(s.fen),from=move.slice(0,2),to=move.slice(2,4),piece=pos[from],paths=[from+to];
  if(!piece||!s.legal.includes(move))return null;
@@ -173,22 +221,23 @@ function previewMove(s,move){
 }
 
 function format(ms){let s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function clocks(){if(!state)return;for(const [which,color] of [["top",flipped?"white":"black"],["bottom",flipped?"black":"white"]]){const active=!state.waiting&&!state.result&&state.turn===color;let ms=state[color+"_ms"];if(active)ms-=Date.now()-received;$(which+"Clock").textContent=state.seconds?format(ms):"∞";$(which+"Clock").classList.toggle("on",active)}}
+function clocks(){if(!state)return;for(const [which,color] of [["top",flipped?"white":"black"],["bottom",flipped?"black":"white"]]){const active=!state.waiting&&!state.result&&(preview?state.turn!==color:state.turn===color);let ms=state[color+"_ms"];if(active&&!preview)ms-=Date.now()-received;const value=state.seconds?format(ms):"∞",key=value+":"+active;if(lastClockText[which]!==key){lastClockText[which]=key;$(which+"Clock").textContent=value;$(which+"Clock").classList.toggle("on",active)}}}
 function render(){
- if(!state)return;drawBoard();
+ if(!state)return;drawBoard();clocks();
+ const uiKey=JSON.stringify([state.id,state.fen,state.moves.length,state.result,state.waiting,state.white,state.black,state.turn,state.check,state.can_move,state.claim_draw,state.draw_offer,state.rematch_offer,state.rematch_room,state.watch_allowed,state.watch_public,flipped,busy,preview?.move,premove]);if(renderKey===uiKey)return;renderKey=uiKey;
  $("topName").textContent=(flipped?"♔ ":"♚ ")+(state[flipped?"white":"black"]||"Ожидание");
  $("bottomName").textContent=(flipped?"♚ ":"♔ ")+(state[flipped?"black":"white"]||"Ожидание");
  $("status").textContent=preview?(state.mode==="bot"?"Компьютер думает…":"Ход отправляется…"):state.result?({"1-0":"Белые победили","0-1":"Чёрные победили","1/2-1/2":"Ничья","aborted":"Поиск отменён"}[state.result]||state.result):state.waiting?"Ожидаем соперника…":(state.turn==="white"?"Ход белых":"Ход чёрных")+(state.check?" · Шах":"")+(state.mode!=="local"&&state.color===state.turn?" · Твой ход":"");
  $("invitePanel").hidden=!state.waiting;$("roomCode").value=state.id;$("resign").disabled=!!state.result||busy;$("resign").textContent=state.waiting?"Отменить поиск":"Сдаться / завершить";$("claimDraw").hidden=!state.claim_draw||!!state.result;$("claimDraw").disabled=busy;
  const key=state.id+":"+state.moves.join(" ");if(moveListKey!==key){moveListKey=key;const list=$("moves");list.replaceChildren();for(let i=0;i<state.moves.length;i+=2)for(const text of [String(i/2+1)+".",state.moves[i],state.moves[i+1]||""]){const e=document.createElement("span");e.textContent=text;list.append(e)}list.scrollTop=list.scrollHeight}clocks();renderNegotiation();renderExtras()
 }
-function choose(sq){if(busy||!state||state.result||state.waiting)return;if(!state.can_move){queuePremove(sq);return}const options=state.legal.filter(m=>selected&&m.slice(0,4)===selected+sq);if(options.length===1){play(options[0]);return}if(options.length>1){const box=$("promotionOptions");box.replaceChildren();for(const m of options){const b=document.createElement("button");b.textContent=glyph[m[4]];b.setAttribute("aria-label",names[m[4]]);b.onclick=()=>{$("promote").close();play(m)};box.append(b)}$("promote").showModal();return}const p=parse(state.fen)[sq],own=p&&(p===p.toUpperCase())===(state.turn==="white");selected=own&&selected!==sq?sq:"";drawBoard()}
+function choose(sq){if(busy||!state||state.result||state.waiting)return;if(visualTimer!==null||visualQueue.length){clearVisualQueue();drawBoard()}if(!state.can_move){queuePremove(sq);return}const options=state.legal.filter(m=>selected&&m.slice(0,4)===selected+sq);if(options.length===1){play(options[0]);return}if(options.length>1){const box=$("promotionOptions");box.replaceChildren();for(const m of options){const b=document.createElement("button");b.textContent=glyph[m[4]];b.setAttribute("aria-label",names[m[4]]);b.onclick=()=>{$("promote").close();play(m)};box.append(b)}$("promote").showModal();return}const p=parse(state.fen)[sq],own=p&&(p===p.toUpperCase())===(state.turn==="white");selected=own&&selected!==sq?sq:"";drawBoard()}
 async function action(fn){if(busy||!authReady)return;busy=true;generation++;error("");document.querySelectorAll("[data-mode],#join").forEach(b=>b.disabled=true);try{await fn()}catch(e){error(e)}finally{busy=false;generation++;document.querySelectorAll("[data-mode],#join").forEach(b=>b.disabled=false);if(state)render();tryPremove()}}
 function play(move){
  if(busy||!authReady||!state?.can_move||!state.legal.includes(move))return;
  action(async()=>{
   const id=state.id,ply=state.moves.length;
-  preview=previewMove(state,move);selected="";drawBoard();$("status").textContent=state.mode==="bot"?"Компьютер думает…":"Ход отправляется…";playSound(state);
+  clearVisualQueue();preview=previewMove(state,move);selected="";drawBoard();$("status").textContent=state.mode==="bot"?"Компьютер думает…":"Ход отправляется…";playSound(state);
   try{tg?.HapticFeedback?.impactOccurred("light")}catch(e){}
   try{accept(await api("room/"+id+"/move",{move,ply}))}
   catch(e){preview=null;if(state?.id===id){drawBoard();try{accept(await api("room/"+id))}catch(_){} }throw e}
@@ -279,48 +328,64 @@ function playSound(s){
  try{const o=audioContext.createOscillator(),g=audioContext.createGain(),t=audioContext.currentTime;o.type="sine";o.frequency.setValueAtTime(s.result?660:s.check?520:310,t);g.gain.setValueAtTime(.065,t);g.gain.exponentialRampToValueAtTime(.001,t+.11);o.connect(g);g.connect(audioContext.destination);o.start(t);o.stop(t+.12)}catch(e){}
 }
 document.addEventListener("pointerdown",()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!audioContext&&AC)audioContext=new AC();if(audioContext?.state==="suspended")audioContext.resume().catch(()=>{})}catch(e){}},{passive:true});
+function dragTarget(d,x,y){
+ const col=Math.floor((x-d.rect.left)/d.w),row=Math.floor((y-d.rect.top)/d.h);
+ if(col<0||col>7||row<0||row>7)return null;
+ const sq=(flipped?"hgfedcba":"abcdefgh")[col]+(flipped?row+1:8-row);
+ return cells.get(sq)||null;
+}
 function dragStart(e,sq){
  if(!state||busy||state.result||state.waiting||drag||e.isPrimary===false||(e.button!==undefined&&e.button!==0))return;
- const item=pieceNodes.get(sq),p=parse(state.fen)[sq];
+ if(visualTimer!==null||visualQueue.length){clearVisualQueue();drawBoard()}
+ const rect=$("board").getBoundingClientRect(),item=pieceNodes.get(sq),p=parse(state.fen)[sq],w=rect.width/8,h=rect.height/8;
+ if(!w||!h)return;
  const movable=!!item&&(state.can_move?state.legal.some(m=>m.startsWith(sq)):["friend","match"].includes(state.mode)&&p&&(p===p.toUpperCase())===(state.color==="white"));
- drag={sq,x:e.clientX,y:e.clientY,cx:e.clientX,cy:e.clientY,id:e.pointerId,room:state.id,ply:state.moves.length,item:movable?item:null,active:false,raf:null,hover:null,dx:0,dy:0};
+ const d={sq,x:e.clientX,y:e.clientY,cx:e.clientX,cy:e.clientY,id:e.pointerId,room:state.id,ply:state.moves.length,item:movable?item:null,active:false,hover:null,rect,w,h,px:0,py:0,ox:0,oy:0,wasSelected:selected===sq};
+ drag=d;
+ if(d.item){
+  // Measure only at press; preserve the user's grab offset, including a piece
+  // that is still in flight. No geometry queries during pointer movement.
+  const actual=item.el.getBoundingClientRect();const sx=item.x*w,sy=item.y*h;
+  d.ox=actual.width?actual.left-rect.left:sx;d.oy=actual.height?actual.top-rect.top:sy;
+  selected=sq;drawBoard();
+ }
  try{e.currentTarget?.setPointerCapture?.(e.pointerId)}catch(_){}
 }
-function dragTarget(x,y){const el=document.elementFromPoint(x,y)?.closest("button[data-square]");return el&&$("board").contains(el)?el:null}
-function drawDrag(d){
- if(drag!==d||!d.active)return;
- const rect=$("board").getBoundingClientRect(),[fx,fy]=coordinates(d.sq);
- d.dx=d.cx-(rect.left+(fx+.5)*rect.width/8);d.dy=d.cy-(rect.top+(fy+.5)*rect.height/8);
- d.item.el.style.transform="translate3d("+d.dx+"px,"+d.dy+"px,0)";
- const target=dragTarget(d.cx,d.cy);if(d.hover!==target){d.hover?.classList.remove("drag-hover");d.hover=target;target?.classList.add("drag-hover")}
+function drawDrag(d,x,y){
+ d.cx=x;d.cy=y;d.px=d.ox+x-d.x;d.py=d.oy+y-d.y;
+ d.item.el.style.transform=transform(d.px,d.py,"px");
+ const target=dragTarget(d,x,y);if(d.hover!==target){d.hover?.classList.remove("drag-hover");d.hover=target;target?.classList.add("drag-hover")}
 }
 document.addEventListener("pointermove",e=>{
  const d=drag;if(!d||d.id!==e.pointerId||!d.item)return;
- d.cx=e.clientX;d.cy=e.clientY;
- if(!d.active){if(Math.hypot(d.cx-d.x,d.cy-d.y)<4)return;
-  d.active=true;cancelPiece(d.item);d.item.el.classList.add("dragging");d.item.el.style.zIndex="10";selected=d.sq;drawBoard();
+ if(!d.active){
+  if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<2)return;
+  d.active=true;cancelPiece(d.item);d.item.el.classList.add("dragging");d.item.el.style.zIndex="12";
  }
- if(d.raf===null)d.raf=requestAnimationFrame(()=>{d.raf=null;drawDrag(d)});
+ // A pointer event already contains the newest sample. Direct compositor
+ // transform avoids an additional RAF wait, hit-test, layout and full render.
+ const samples=e.getCoalescedEvents?.(),last=samples?.length?samples[samples.length-1]:e;
+ drawDrag(d,last.clientX,last.clientY);
  if(e.cancelable)e.preventDefault();
 },{passive:false});
 function finishDrag(d,returnSmooth){
- if(d.raf!==null)cancelAnimationFrame(d.raf);
  d.hover?.classList.remove("drag-hover");
- if(d.active&&d.item){d.item.el.classList.remove("dragging");d.item.el.style.transform="";d.item.el.style.zIndex="";if(returnSmooth)glide(d.item,d.dx,d.dy,140,"px")}
+ if(d.active&&d.item){const el=d.item.el;el.classList.remove("dragging");if(returnSmooth)glide(d.item,transform(d.px,d.py,"px"),170);else {el.style.transform=homeTransform(d.item);el.style.zIndex=""}}
  if(drag===d)drag=null;
 }
 function cancelDrag(smooth=true){if(drag)finishDrag(drag,smooth);dropOrigin=null}
 document.addEventListener("pointercancel",e=>{if(drag?.id===e.pointerId)cancelDrag(true)});
 window.addEventListener("blur",()=>cancelDrag(true));
+window.addEventListener("resize",()=>cancelDrag(true));
 document.addEventListener("pointerup",e=>{
  const d=drag;if(!d||d.id!==e.pointerId)return;
  if(state?.id!==d.room||state.moves.length!==d.ply||busy){cancelDrag(true);return}
- const target=dragTarget(e.clientX,e.clientY),sq=target?.dataset.square;
- if(!d.active){finishDrag(d,false);if(sq===d.sq)choose(d.sq);return}
- d.cx=e.clientX;d.cy=e.clientY;drawDrag(d);
+ const target=dragTarget(d,e.clientX,e.clientY),sq=target?.dataset.square;
+ if(!d.active){finishDrag(d,false);if(sq===d.sq){if(d.item){if(d.wasSelected)selected="";drawBoard()}else choose(d.sq)}return}
+ drawDrag(d,e.clientX,e.clientY);
  if(!sq||sq===d.sq){finishDrag(d,true);selected=d.sq;drawBoard();return}
  const options=state.can_move?state.legal.filter(m=>m.slice(0,4)===d.sq+sq):[];
- if(options.length===1){const origin={from:d.sq,to:sq,dx:d.dx,dy:d.dy};finishDrag(d,false);dropOrigin=origin;selected=d.sq;play(options[0]);if(!preview){dropOrigin=null;glide(d.item,d.dx,d.dy,140,"px")}return}
+ if(options.length===1){const origin={from:d.sq,to:sq,px:d.px,py:d.py};finishDrag(d,false);dropOrigin=origin;selected=d.sq;play(options[0]);if(!preview){dropOrigin=null;glide(d.item,transform(d.px,d.py,"px"),170)}return}
  finishDrag(d,true);selected=d.sq;
  if(options.length>1){choose(sq);return}
  if(!state.can_move&&["friend","match"].includes(state.mode)){queuePremove(sq);return}
@@ -368,7 +433,7 @@ function queuePremove(sq){
  render();
 }
 function tryPremove(){
- if(!premove||!state||busy||tab!=="game"||!state.can_move||state.result)return;
+ if(!premove||!state||busy||drag?.active||tab!=="game"||!state.can_move||state.result)return;
  const m=premove;premove=null;
  if(state.legal.includes(m))play(m);else render();
 }
@@ -424,11 +489,11 @@ function syncSocket(){
  }catch(e){socketRetry=Date.now()+3000}
 }
 async function refreshRoom(){
- if(!state||busy||polling||tab!=="game")return;
+ if(!state||busy||polling||tab!=="game"||document.hidden)return;
  polling=true;dirty=false;lastPull=Date.now();const id=state.id,version=generation;
  try{const s=await api("room/"+id);if(!busy&&generation===version&&state.id===id){accept(s);if(s.rematch_room)await followRematch(s.rematch_room)}}catch(e){error(e)}finally{polling=false}
 }
 setInterval(()=>{syncSocket();if(dirty||Date.now()-lastPull>=(socket?.readyState===1?5000:1200))refreshRoom()},300);setInterval(clocks,200);
 
-(async()=>{try{tg?.ready();tg?.expand();const j=await api("auth",{initData:tg?.initData||""});authReady=true;$("welcome").textContent="Привет, "+j.name+"!";const code=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get("room");if(code)join(code);else{const a=await api("active");if(a.id){accept(await api("room/"+a.id));page("game")}}}catch(e){error(e)}})();
+(async()=>{try{tg?.ready();tg?.expand();try{tg?.disableVerticalSwipes?.()}catch(_){}const j=await api("auth",{initData:tg?.initData||""});authReady=true;$("welcome").textContent="Привет, "+j.name+"!";const code=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get("room");if(code)join(code);else{const a=await api("active");if(a.id){accept(await api("room/"+a.id));page("game")}}}catch(e){error(e)}})();
 </script></body></html>
