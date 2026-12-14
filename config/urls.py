@@ -10,6 +10,7 @@ urlpatterns = [
  path("api/friends/<int:pk>/action",social.friend_action),
  path("api/room/<uuid:code>/draw",social.draw),path("api/room/<uuid:code>/rematch",social.rematch),
  path("api/puzzles/<slug:key>/hint",competition.puzzle_hint),
+ path("api/admin/auto/start",admin_panel.auto_start),path("api/admin/auto/<uuid:code>/step",admin_panel.auto_step),
  path("api/admin/catalog",admin_panel.catalog),path("api/admin/report/<slug:key>",admin_panel.report),path("api/admin/export/<slug:key>",admin_panel.export_csv),path("api/admin/action/<slug:key>",admin_panel.action),
  path("api/ratings",competition.ratings),path("api/leaders",competition.leaders),
  path("api/puzzles",competition.puzzle_list),path("api/puzzles/<slug:key>/move",competition.puzzle_move),

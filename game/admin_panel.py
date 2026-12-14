@@ -5,7 +5,8 @@ import uuid
 from functools import wraps
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, CharField
+from django.db.models.functions import Cast
 from django.http import JsonResponse, HttpResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -100,7 +101,10 @@ def get_report(request,key):
     term=request.GET.get("q","").strip()[:100]
     if term and search:
         clause=Q()
-        for field in search:clause|=Q(**{field+"__icontains":term})
+        for i,field in enumerate(search):
+            alias="admin_search_"+str(i)
+            qs=qs.annotate(**{alias:Cast(field,CharField())})
+            clause|=Q(**{alias+"__icontains":term})
         qs=qs.filter(clause)
     return label,fields,qs
 
@@ -218,3 +222,48 @@ def action(request,key):
         return JsonResponse({"ok":True,"details":details})
     except (ValueError,TypeError,Refusal) as exc:
         return JsonResponse({"error":str(exc) if isinstance(exc,Refusal) else "Invalid input"},status=400)
+
+@require_POST
+@owner_only
+def auto_start(request):
+    from .views import BOT_LEVELS,payload,body
+    from .admin_access import switch_enabled
+    data=body(request)
+    level=data.get("level",3)
+    if type(level) is not int or level not in BOT_LEVELS:return JsonResponse({"error":"Invalid level"},status=400)
+    if not switch_enabled("bot"):return JsonResponse({"error":"New games disabled for this mode"},status=503)
+    with transaction.atomic():
+        Profile.objects.select_for_update().get(pk=OWNER)
+        r=Room.objects.filter(white=OWNER,black="engine",mode="demo",rated=False,result="").order_by("-created").first()
+        if not r:
+            r=Room.objects.create(white=OWNER,black="engine",white_name="NEX Auto · White",black_name="NEX Auto · Black",
+                mode="demo",level=level,seconds=0,white_ms=0,black_ms=0,started=timezone.now())
+            AdminAudit.objects.create(actor=OWNER,action="auto-start",target=str(r.pk),reason="Private engine demonstration",details={"level":level})
+        return JsonResponse(payload(r,OWNER))
+
+@require_POST
+@owner_only
+def auto_step(request,code):
+    import chess.engine
+    from .views import BOT_LEVELS,body,board,engine_reply,finish_move,payload
+    from .admin_access import switch_enabled
+    data=body(request)
+    level=data.get("level",3);ply=data.get("ply")
+    if type(level) is not int or level not in BOT_LEVELS or type(ply) is not int:
+        return JsonResponse({"error":"Invalid input"},status=400)
+    if not switch_enabled("bot"):return JsonResponse({"error":"New games disabled for this mode"},status=503)
+    with transaction.atomic():
+        # Cannot automate any room involving a human opponent, even unrated.
+        r=Room.objects.select_for_update().filter(pk=code,mode="demo",white=OWNER,black="engine",rated=False,seconds=0).first()
+        if not r:return JsonResponse({"error":"Private demo only"},status=403)
+        if r.result:return JsonResponse(payload(r,OWNER))
+        if len(r.moves)!=ply:return JsonResponse({"error":"Position changed"},status=409)
+        b=board(r)
+        if ply>=240:
+            r.result="aborted";r.rating_done=True;r.save(update_fields=["result","rating_done"])
+            return JsonResponse(payload(r,OWNER))
+        try:move=engine_reply(r,b,level=level if b.turn else r.level,max_budget=.65)
+        except (OSError,chess.engine.EngineError,TimeoutError):return JsonResponse({"error":"Stockfish unavailable"},status=503)
+        if move is None or move not in b.legal_moves:return JsonResponse({"error":"Stockfish unavailable"},status=503)
+        finish_move(r,b,move,timezone.now());r.save();notify(r.pk)
+        return JsonResponse(payload(r,OWNER))

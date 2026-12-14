@@ -18,7 +18,7 @@ def me(request):
     return p
 
 def public(p, own=False):
-    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
+    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode__in=["local","demo"]).filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
     played=games.count()
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1")).count()
     draws=games.filter(result="1/2-1/2").count()
@@ -107,6 +107,7 @@ def rematch(request,code):
     with transaction.atomic():
         r=Room.objects.select_for_update().filter(pk=code).first()
         if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
+        if r.mode=="demo":return err("Private demo only",403)
         if r.result not in ("1-0","0-1","1/2-1/2") or not r.black:return err("Сначала завершите партию",409)
         if r.rematch_room:return JsonResponse(payload(r,uid))
         if action=="offer" and r.mode in ("local","bot"):create=True

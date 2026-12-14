@@ -393,3 +393,26 @@ class ChessTests(TestCase):
         from .admin_panel import csv_cell
         self.assertEqual(csv_cell("=1+1"),"'=1+1")
         self.assertEqual(csv_cell("normal"),"normal")
+
+    def test_auto_demo_is_owner_only_and_isolated(self):
+        import chess
+        from unittest.mock import patch
+        client=self.owner_client()
+        self.assertEqual(self.post("admin/auto/start",{"level":3}).status_code,403)
+        demo=self.post("admin/auto/start",{"level":3},client).json()
+        self.assertEqual(demo["mode"],"demo")
+        self.assertFalse(demo["rated"])
+        self.assertFalse(demo["can_move"])
+        self.assertEqual(self.post("room/"+demo["id"]+"/move",{"move":"e2e4","ply":0},client).status_code,403)
+        path="admin/auto/"+demo["id"]+"/step"
+        with patch("game.views.engine_reply",return_value=chess.Move.from_uci("e2e4")):
+            self.assertEqual(self.post(path,{"ply":0,"level":3}).status_code,403)
+            result=self.post(path,{"ply":0,"level":3},client)
+            self.assertEqual(result.status_code,200)
+            self.assertEqual(result.json()["moves"],["e4"])
+            self.assertEqual(self.post(path,{"ply":0,"level":3},client).status_code,409)
+        for mode in ("friend","match","bot","local"):
+            room=Room.objects.create(white="tg:8261666607",black="engine" if mode=="bot" else "tg:123",white_name="A",black_name="B",mode=mode,seconds=0)
+            with patch("game.views.engine_reply") as engine:
+                self.assertEqual(self.post("admin/auto/"+str(room.pk)+"/step",{"ply":0,"level":3},client).status_code,403)
+                engine.assert_not_called()

@@ -47,7 +47,7 @@ def settle(r):
             medals(p)
 
 def medals(p):
-    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode="local").filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
+    games=Room.objects.filter(Q(white=p.player)|Q(black=p.player)).exclude(mode__in=["local","demo"]).filter(result__in=["1-0","0-1","1/2-1/2"]).exclude(moves=[])
     wins=games.filter(Q(white=p.player,result="1-0")|Q(black=p.player,result="0-1"))
     counts={"games":games.count(),"wins":wins.count(),"draws":games.filter(result="1/2-1/2").count(),
       "friends":Friendship.objects.filter(Q(sender=p)|Q(receiver=p),accepted=True).count(),

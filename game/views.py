@@ -37,18 +37,20 @@ def close_bot():
         _bot_engine=None
 atexit.register(close_bot)
 
-def engine_reply(r,b):
+def engine_reply(r,b,level=None,max_budget=None):
     global _bot_engine
     with _bot_lock:
         try:
             if _bot_engine is None:
                 _bot_engine=chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5)
-            label,skill,budget,depth=BOT_LEVELS[r.level]
+            level=r.level if level is None else level
+            label,skill,budget,depth=BOT_LEVELS[level]
+            if max_budget is not None:budget=min(budget,max_budget)
             if r.seconds:
-                _,remaining=clock(r,b,timezone.now())
+                remaining=clock(r,b,timezone.now())[0 if b.turn else 1]
                 if remaining<=0:return None
                 budget=min(budget,max(.02,remaining/1000-.08))
-            return bot_strategy.select_move(_bot_engine,b,r.level,skill,budget,depth,str(r.pk))
+            return bot_strategy.select_move(_bot_engine,b,level,skill,budget,depth,str(r.pk))
         except (OSError,chess.engine.EngineError,TimeoutError):
             close_bot()
             raise
@@ -69,7 +71,7 @@ def home(request):
     return response
 
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.3.0"})
+    return JsonResponse({"ok":True,"version":"2.3.1"})
 
 @require_POST
 def auth(request):
@@ -177,7 +179,7 @@ def payload(r,uid):
     san,frames,captured=replay_info(moves)
     fen,check,all_legal,all_captures,claim=position_info(moves)
     color="white" if uid==r.white else "black" if uid==r.black else ""
-    can_move=not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
+    can_move=r.mode!="demo" and not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
     return {"id":str(r.id),"fen":fen,"turn":"white" if b.turn else "black","color":color,
       "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,"bot_goal":bot_goal(moves) if r.mode=="bot" else "",
       "legal":all_legal if can_move else [],"captures":all_captures if can_move else [],"frames":frames,"can_move":can_move,
@@ -271,6 +273,7 @@ def move(request,code):
         if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
         b=board(r);now=timezone.now();tick(r,b,now)
         if r.result or not r.black:return err("Партия не активна",409)
+        if r.mode=="demo":return err("Private demo only",403)
         if type(data.get("ply")) is not int or data["ply"]!=len(r.moves):return err("Позиция изменилась",409)
         if r.mode!="local" and uid!=(r.white if b.turn else r.black):return err("Не ваш ход",403)
         try:m=parse_move(data.get("move",""))
