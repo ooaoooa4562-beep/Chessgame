@@ -57,6 +57,14 @@ def from_pgn(text):
             "start_fen": start,
             "chess960": b.chess960,
             "moves": moves,
+            # Metadata is private to this study, never used for a result or Elo.
+            "pgn_headers": {
+                key: escaped(str(game.headers[key])[:160])
+                for key in ("Event", "Site", "Date", "Round", "White", "Black",
+                            "Result", "WhiteElo", "BlackElo", "TimeControl", "ECO", "Opening")
+                if key in game.headers and (key != "Result" or game.headers[key] in
+                                            ("*", "1-0", "0-1", "1/2-1/2"))
+            },
             "title": names if names != "? — ?" else "Импорт PGN",
         }
     except (
@@ -92,6 +100,8 @@ def export(source, *, room=False):
             game.headers.update(
                 WhiteElo=str(source.white_rating), BlackElo=str(source.black_rating)
             )
+    elif source.pgn_headers is not None:
+        game.headers.update(source.pgn_headers)
     if source.chess960:
         game.headers["Variant"] = "Chess960"
         game.headers["SetUp"] = "1"

@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import time
+import uuid
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -42,7 +43,7 @@ def login(number=None):
 class Clients:
     def setUp(self):
         super().setUp()
-        self.enterContext(patch("game.security.RATE_NAMESPACE", "test:" + self.id()))
+        self.enterContext(patch("game.security.RATE_NAMESPACE", "test:" + uuid.uuid4().hex))
         self.a = login(1001)
         self.b = login(1002)
         self.c = login(1003)

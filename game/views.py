@@ -1,6 +1,7 @@
 import os
 import uuid
 
+import chess
 from django.db.models import Q
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
@@ -9,7 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
-from . import arena, matchmaking, rules
+from . import arena, matchmaking, puzzles, rewards, rules
 from .access import participants, visible_ids
 from .api import endpoint, identifier, need, number, text_field
 from .models import Profile, Report, Room
@@ -85,6 +86,10 @@ def auth(request, uid, data):
         "telegram": uid.startswith("tg:"),
         "active": [summary(r, uid) for r in active(uid)[:8]],
         "presets": rules.PRESETS,
+        "ratings": rewards.ratings(p),
+        "preview": {"fen": chess.STARTING_FEN, **rules.options(chess.Board())},
+        "daily": puzzles.catalog()[puzzles.daily_key()]["mate"],
+        "unread": p.medals.filter(seen=False).exists(),
     }
 
 
@@ -121,7 +126,7 @@ def history(request, uid, data):
     rooms = Room.objects.filter(participants(uid)).exclude(result="*").order_by("-created")
     if data.get("rated") == "1":
         rooms = rooms.filter(rated=True)
-    if data.get("pool") in rules.POOLS:
+    if data.get("pool") in (*rules.POOLS, "unlimited"):
         rooms = rooms.filter(pool=data["pool"])
     items = list(rooms[(page - 1) * 50 : page * 50 + 1])
     return {"games": [summary(r, uid) for r in items[:50]], "more": len(items) > 50}

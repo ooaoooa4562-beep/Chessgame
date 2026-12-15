@@ -118,7 +118,7 @@ def study(request, uid, data, code):
             b.push_uci(move)
         return {
             **rules.options(b),
-            "fen": b.fen(),
+            "fen": b.fen() if ply else item.start_fen,
             "check": b.is_check(),
             "turn": rules.turn(b),
             "over": bool(b.outcome()),
@@ -140,7 +140,7 @@ def branch(request, uid, data, code):
     need(not b.outcome(), "Позиция завершена")
     move = rules.legal(b, data.get("move"))
     # Never rewrite the imported PGN, the source game or a previously evaluated line.
-    if item.room_id or ply != len(item.moves) or item.status != "idle":
+    if item.room_id or item.pgn_headers is not None or ply != len(item.moves) or item.status != "idle":
         item = Study.objects.create(
             owner_id=uid,
             start_fen=item.start_fen,

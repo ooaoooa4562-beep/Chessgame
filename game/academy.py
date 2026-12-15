@@ -386,5 +386,14 @@ def lesson_move(request, uid, data, key):
         if all(k in p.lessons for k, *_ in LESSONS):
             p.stats["graduated"] = 1
         rewards.save_progress(p)
-    b.push(m)
-    return {"correct": True, "fen": b.fen(), "message": "Урок пройден."}
+    frame = rules.advance(b, m)
+    return {
+        "correct": True,
+        "fen": b.fen(),
+        "ply": 1,
+        "last": frame["uci"],
+        "turn": rules.turn(b),
+        "check": frame["check"],
+        "frames": [frame],
+        "message": "Урок пройден.",
+    }

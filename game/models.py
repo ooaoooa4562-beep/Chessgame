@@ -182,6 +182,7 @@ class Study(models.Model):
     owner = models.ForeignKey(Profile, on_delete=models.CASCADE)
     room = models.ForeignKey(Room, null=True, on_delete=models.CASCADE)
     title = models.CharField(max_length=128)
+    pgn_headers = models.JSONField(null=True)
     start_fen = models.CharField(max_length=128)
     chess960 = models.BooleanField(default=False)
     moves = models.JSONField(default=list)

@@ -99,6 +99,18 @@ class StudyTests(Clients, TestCase):
         self.assertEqual(len(self.a.get("/api/studies").json()["items"]), 3)
         self.assertFalse(Room.objects.exists())
 
+    def test_imported_game_is_immutable_including_last_position(self):
+        pgn = '[White "Mira"]\n[Black "Alex"]\n\n1. e4 e5 *'
+        data = post(self.a, "studies", pgn=pgn).json()
+        path = "studies/" + data["id"]
+        branch = post(self.a, path + "/move", move="g1f3", ply=2).json()
+        self.assertNotEqual(branch["id"], data["id"])
+        self.assertEqual(len(branch["frames"]), 3)
+        self.assertEqual(self.a.get("/api/" + path).json()["frames"], data["frames"])
+        original = self.a.get("/api/" + path + "/pgn").content.decode()
+        self.assertIn('[White "Mira"]', original)
+        self.assertNotIn("Nf3", original)
+
     def test_rated_game_interlock_and_stopped_job(self):
         s = post(self.a, "studies", pgn=PGN).json()
         path = "studies/" + s["id"] + "/analyse"
