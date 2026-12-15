@@ -86,3 +86,6 @@ Verified owner can create a separately labelled, private unrated AI practice inv
 
 ## 2.5.4
 Grandmaster creation and friend autoplay retired, including their endpoints. Data migration closes unfinished Grandmaster rooms and revokes autoplay permissions; historical assisted results and audit records are retained. Creator hints use up to two seconds of Stockfish calculation in bot games or explicitly agreed unrated friend practice. The other player continues to see the training notice. Ordinary online matches do not support live hints. Historical Grandmaster data fields retained to preserve records.
+
+### Audio compatibility hotfix
+Android uses native MP3 media playback; other clients use Web Audio at the hardware sample rate and switch to native media on context/decode failures. Test sound button explicitly enables audio and restores zeroed channels, plays the pawn MP3 under a user gesture, and shows playback status. Audio asset version bumped. This is a compatibility fix; actual audible output on individual Telegram devices needs device testing.

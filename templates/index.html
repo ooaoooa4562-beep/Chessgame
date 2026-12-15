@@ -15,12 +15,12 @@
     <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.4" />
     <script defer src="/static/nex/icons.js?v=2.5.4"></script>
     <script defer src="/static/nex/languages.js?v=2.5.4"></script>
-    <script defer src="/static/nex/pro.js?v=2.5.4-audio1"></script>
-    <link rel="stylesheet" href="/static/nex/mixer.css?v=1" />
-    <script defer src="/static/nex/soundbank.js?v=1"></script>
-    <script defer src="/static/nex/audio-engine.js?v=1"></script>
+    <script defer src="/static/nex/pro.js?v=2.5.4-audio2"></script>
+    <link rel="stylesheet" href="/static/nex/mixer.css?v=2" />
+    <script defer src="/static/nex/soundbank.js?v=2"></script>
+    <script defer src="/static/nex/audio-engine.js?v=2"></script>
     <script defer src="/static/nex/audio-events.js?v=1"></script>
-    <script defer src="/static/nex/app.js?v=2.5.4-audio1"></script>
+    <script defer src="/static/nex/app.js?v=2.5.4-audio2"></script>
   </head>
   <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -38,7 +38,7 @@
           ><button id="openProfile">Профиль</button>
         </div>
       </header>
-      <div id="error" class="err" role="alert"></div>
+      <div id="error" class="err" role="alert"></div><div class="audio-quick"><button type="button" id="audioTest">🔊 Проверить звук</button><small id="audioQuickStatus" role="status"></small></div>
       <section id="home">
         <div class="home-grid">
           <div class="preview-pane">

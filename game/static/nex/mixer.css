@@ -82,3 +82,5 @@
   display: block;
   margin-bottom: 10px;
 }
+
+.audio-quick{display:flex;align-items:center;gap:8px;margin:6px 0 10px;flex-wrap:wrap}.audio-quick button{font-size:12px;padding:7px 12px}.audio-quick small{font-size:11px;opacity:.8}.in-game .audio-quick{margin:4px 0}.focus-game .audio-quick{display:none}
