@@ -1,4 +1,12 @@
 const LEX = {
+  "Разрешить Stockfish играть за создателя":["Allow Stockfish to play for the creator","Stockfishga yaratuvchi o‘rniga o‘ynashga ruxsat berish"],
+  "Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.":["Permissions can be revoked at any time. AI-assisted games do not count in stats.","Ruxsatni istalgan vaqtda bekor qilish mumkin. AI yordamidagi o‘yin statistikaga kirmaydi."],
+  "Остановить автоигру":["Stop autoplay","Avtoo‘yinni to‘xtatish"],
+  "Уровень автоигры":["Autoplay level","Avtoo‘yin darajasi"],
+  "Автоигра Stockfish разрешена":["Stockfish autoplay permitted","Stockfish avtoo‘yiniga ruxsat berilgan"],
+  "Подсказки Stockfish разрешены":["Stockfish hints permitted","Stockfish maslahatlariga ruxsat berilgan"],
+  "Тренировочная партия с помощью ИИ · вне статистики":["AI-assisted practice · not counted in stats","AI yordamidagi mashg‘ulot · statistikaga kirmaydi"],
+  "Autoplay consent required":["Autoplay consent required","Avtoo‘yin uchun rozilik kerak"],
   "Автоматическая победа (демо)": ["Automatic win (demo)","Avtomatik g‘alaba (demo)"],
   "Подсказка": ["Hint","Maslahat"],
   "Нужно согласие соперника": ["Opponent consent required","Raqib roziligi kerak"],

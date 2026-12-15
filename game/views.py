@@ -116,7 +116,7 @@ def health(request):
     return JsonResponse(
         {
             "ok": True,
-            "version": "2.5.1",
+            "version": "2.5.2",
             "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
         }
     )
@@ -356,6 +356,8 @@ def payload(r, uid):
         "check": check,
         "result": r.result,
         "coach_allowed":r.coach_allowed,
+        "auto_allowed":r.auto_allowed,
+        "assisted":r.assisted,
         "coach_invite":r.mode=="friend" and not r.rated and bool(r.black) and "tg:8261666607" in (r.white,r.black) and uid!="tg:8261666607" and uid in (r.white,r.black),
         "watch_allowed": r.watch_white if uid == r.white else r.watch_black,
         "watch_public": r.watch_white and r.watch_black and not r.rated,

@@ -73,3 +73,6 @@ Sales default OFF on new installations; the owner may explicitly enable or stop 
 
 ## 2.5.1 Creator
 Permanent Premium is derived from the verified fixed owner identity, not a fake payment. Three profile marks. Private bot game may be converted into an explicitly labelled demo victory (excluded from wins/Elo). Hints require own turn, no rated game, and opponent's revocable consent in friend rooms. Added 18 admin reports and 12 actions (free grants/revocation, switches). Telegram reconnection checks bot identity, provides safe error categories, never overwrites an unrelated webhook. Real Telegram connection remains dependent on network/token and is not assumed working until verified.
+
+## 2.5.2 Friend AI practice
+A friend in a private unrated room can independently allow hints or engine autoplay by the verified creator. Autoplay submits one server-validated move on the creator's turn only; explicit separate consent, revocation, stale-ply protection, bounded engine budget and audit logging. Assisted games are marked and excluded from ordinary profile/medal statistics. Autoplay stops on pause, departure, disconnect, hidden app or revoked consent; an in-flight move may finish before revocation. No help in matchmaking/rated rooms.

@@ -9,7 +9,7 @@ from .admin_access import OWNER,is_owner,switch_enabled
 from .models import Room, AdminAudit
 from .realtime import notify
 from .results import playing_rated, finish
-from .views import body,board,clock,tick,payload,player,err,engine_reply
+from .views import body,board,clock,tick,payload,player,err,engine_reply,finish_move,BOT_LEVELS
 
 def flag(name):
     return switch_enabled(name)
@@ -58,6 +58,10 @@ def hint(request,code):
         except (OSError,chess.engine.EngineError,TimeoutError):
             return err("Stockfish unavailable",503)
         if move is None or move not in b.legal_moves:return err("Stockfish unavailable",503)
+        if friend_training(r) and not r.assisted:
+            r.assisted=True
+            r.save(update_fields=["assisted"])
+            notify(r.pk)
         AdminAudit.objects.create(actor=OWNER,action="coach-hint",target=str(r.pk),reason="Private training",details={"ply":len(r.moves)})
         return JsonResponse({"move":move.uci(),"san":b.san(move),"ply":len(r.moves)})
 
@@ -91,3 +95,67 @@ def reconnect(request):
     result=register()
     AdminAudit.objects.create(actor=OWNER,action="bot-reconnect",target="telegram",reason="Owner requested",details={"ok":result["ok"]})
     return JsonResponse(result,status=200 if result["ok"] else 503)
+
+
+@require_POST
+def auto_consent(request,code):
+    uid=player(request)
+    allowed=body(request).get("allowed")
+    if not uid or uid==OWNER or type(allowed) is not bool:
+        return err("Only the other player may consent",403)
+    with transaction.atomic():
+        r=Room.objects.select_for_update().filter(pk=code).first()
+        if not r or not friend_training(r) or uid not in (r.white,r.black) or r.result:
+            return err("Private training only",403)
+        if allowed and (not flag("owner-coach") or playing_rated(uid)):
+            return err("Training unavailable",409)
+        r.auto_allowed=allowed
+        r.save(update_fields=["auto_allowed"])
+        AdminAudit.objects.create(actor=uid,action="autoplay-consent",target=str(r.pk),
+                                  reason="Explicit consent to play against creator AI",
+                                  details={"allowed":allowed})
+        notify(r.pk)
+        return JsonResponse({"allowed":allowed})
+
+@require_POST
+def friend_step(request,code):
+    if not is_owner(request):
+        return err("Forbidden",403)
+    data=body(request)
+    ply=data.get("ply")
+    level=data.get("level",21)
+    if type(ply) is not int or type(level) is not int or level not in BOT_LEVELS:
+        return err("Invalid input",400)
+    if not flag("owner-coach") or playing_rated(OWNER):
+        return err("Training unavailable",403)
+    if not cache.add("creator-friend-step",1,1):
+        return err("Repeat in 1 second",429)
+    with transaction.atomic():
+        r=Room.objects.select_for_update().filter(pk=code).first()
+        if not r or not friend_training(r) or r.result or not r.auto_allowed:
+            return err("Autoplay consent required",403)
+        b=board(r)
+        if ply!=len(r.moves) or (r.white if b.turn else r.black)!=OWNER:
+            return err("Position changed",409)
+        tick(r,b,timezone.now())
+        if r.result:
+            return JsonResponse(payload(r,OWNER))
+        try:
+            move=engine_reply(r,b,level=level,max_budget=.65)
+        except (OSError,chess.engine.EngineError,TimeoutError):
+            return err("Stockfish unavailable",503)
+        now=timezone.now()
+        tick(r,b,now)
+        if r.result:
+            return JsonResponse(payload(r,OWNER))
+        if move is None or move not in b.legal_moves:
+            return err("Stockfish unavailable",503)
+        r.assisted=True
+        if r.draw_by and r.draw_by!=OWNER:
+            r.draw_by=""
+        finish_move(r,b,move,now)
+        r.save()
+        AdminAudit.objects.create(actor=OWNER,action="friend-autoplay",target=str(r.pk),
+                                  reason="Consented unrated training",details={"ply":ply,"move":move.uci()})
+        notify(r.pk)
+        return JsonResponse(payload(r,OWNER))

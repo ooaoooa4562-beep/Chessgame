@@ -24,7 +24,7 @@ def me(request):
 def public(p, own=False):
     games = (
         Room.objects.filter(Q(white=p.player) | Q(black=p.player))
-        .exclude(mode__in=["local", "demo"])
+        .exclude(mode__in=["local", "demo"]).filter(assisted=False)
         .filter(result__in=["1-0", "0-1", "1/2-1/2"])
         .exclude(moves=[])
     )
@@ -305,7 +305,7 @@ def dashboard(request):
     p = me(request)
     if not p:
         return err("Сначала войдите", 401)
-    games = Room.objects.filter(Q(white=p.pk) | Q(black=p.pk)).exclude(mode="demo")
+    games = Room.objects.filter(Q(white=p.pk) | Q(black=p.pk)).exclude(mode="demo").filter(assisted=False)
     active = None
     for r in games.filter(result="").order_by("-rated", "-created")[:10]:
         if (

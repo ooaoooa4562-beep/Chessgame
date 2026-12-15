@@ -8,6 +8,8 @@ urlpatterns = [
     path("api/premium", premium.account_status),
     path("api/admin/bot/reconnect",creator.reconnect),
     path("api/room/<uuid:code>/coach/consent",creator.consent),
+    path("api/room/<uuid:code>/coach/auto-consent",creator.auto_consent),
+    path("api/admin/room/<uuid:code>/friend-step",creator.friend_step),
     path("api/admin/room/<uuid:code>/hint",creator.hint),
     path("api/admin/room/<uuid:code>/win-test",creator.win_test),
     path("api/room/<uuid:code>/analysis/deep", analysis.deep_analysis),
