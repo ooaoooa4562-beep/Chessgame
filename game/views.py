@@ -1,6 +1,7 @@
 import os, json, hmac, hashlib, time, uuid, threading, atexit
 from functools import lru_cache
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
+from . import results
 import chess
 import chess.engine
 from django.db import transaction, connection
@@ -13,320 +14,679 @@ from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
 from . import competition, bot_strategy
 from .realtime import notify
-from .admin_access import is_owner,blocked,switch_enabled
+from .admin_access import is_owner, blocked, switch_enabled
 
 BOT_LEVELS = {
-    1: ("Новичок",1,0.08,None),
-    3: ("Любитель",3,0.12,None),
-    5: ("Средний",5,0.18,None),
-    8: ("Опытный",8,0.25,None),
-    12: ("Эксперт",12,0.40,None),
-    18: ("Мастер",18,0.65,None),
-    19: ("Кошмар",19,1.1,18),
-    20: ("Непредсказуемый",20,1.8,22),
-    21: ("Невозможный",20,3.0,None),
+    1: ("Новичок", 1, 0.08, None),
+    3: ("Любитель", 3, 0.12, None),
+    5: ("Средний", 5, 0.18, None),
+    8: ("Опытный", 8, 0.25, None),
+    12: ("Эксперт", 12, 0.40, None),
+    18: ("Мастер", 18, 0.65, None),
+    19: ("Кошмар", 19, 1.1, 18),
+    20: ("Непредсказуемый", 20, 1.8, 22),
+    21: ("Невозможный", 20, 3.0, None),
 }
 
-_bot_lock=threading.Lock()
-_bot_engine=None
+_bot_lock = threading.RLock()
+_bot_idle = None
+_bot_engine = None
+
+
 def close_bot():
-    global _bot_engine
-    if _bot_engine is not None:
-        try:_bot_engine.close()
-        except Exception:pass
-        _bot_engine=None
+    global _bot_engine, _bot_idle
+    with _bot_lock:
+        if _bot_idle:
+            _bot_idle.cancel()
+            _bot_idle = None
+        if _bot_engine is not None:
+            _bot_engine.close()
+            _bot_engine = None
+
+
 atexit.register(close_bot)
 
-def engine_reply(r,b,level=None,max_budget=None):
-    global _bot_engine
+
+def engine_reply(r, b, level=None, max_budget=None):
+    global _bot_engine, _bot_idle
     with _bot_lock:
         try:
             if _bot_engine is None:
-                _bot_engine=chess.engine.SimpleEngine.popen_uci(os.getenv("STOCKFISH_PATH","/usr/games/stockfish"),timeout=5)
-            level=r.level if level is None else level
-            label,skill,budget,depth=BOT_LEVELS[level]
-            if max_budget is not None:budget=min(budget,max_budget)
+                _bot_engine = chess.engine.SimpleEngine.popen_uci(
+                    os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
+                )
+            level = r.level if level is None else level
+            label, skill, budget, depth = BOT_LEVELS[level]
+            if max_budget is not None:
+                budget = min(budget, max_budget)
             if r.seconds:
-                remaining=clock(r,b,timezone.now())[0 if b.turn else 1]
-                if remaining<=0:return None
-                budget=min(budget,max(.02,remaining/1000-.08))
-            return bot_strategy.select_move(_bot_engine,b,level,skill,budget,depth,str(r.pk))
-        except (OSError,chess.engine.EngineError,TimeoutError):
+                remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
+                if remaining <= 0:
+                    return None
+                budget = min(budget, max(0.02, remaining / 1000 - 0.08))
+            return bot_strategy.select_move(
+                _bot_engine, b, level, skill, budget, depth, str(r.pk)
+            )
+        except (OSError, chess.engine.EngineError, TimeoutError):
             close_bot()
             raise
+        finally:
+            # python-chess runs a non-daemon thread. Release it on idle, even
+            # when no further requests arrive after the last move.
+            if _bot_engine is not None:
+                if _bot_idle:
+                    _bot_idle.cancel()
+
+                def release():
+                    with _bot_lock:
+                        if _bot_idle is threading.current_thread():
+                            close_bot()
+
+                _bot_idle = threading.Timer(10, release)
+                _bot_idle.daemon = True
+                _bot_idle.start()
+
 
 def err(message, status=400):
-    return JsonResponse({"error":message},status=status)
+    return JsonResponse({"error": message}, status=status)
+
 
 def body(request):
     try:
-        data=json.loads(request.body)
-        return data if isinstance(data,dict) else {}
-    except (ValueError,UnicodeError):
+        data = json.loads(request.body)
+        return data if isinstance(data, dict) else {}
+    except (ValueError, UnicodeError):
         return {}
 
+
 def home(request):
-    response=render(request,"index.html",{"csrf":get_token(request),"bot_username":os.getenv("BOT_USERNAME","").lstrip("@")})
-    response["Cache-Control"]="no-store"
+    response = render(
+        request,
+        "index.html",
+        {
+            "csrf": get_token(request),
+            "bot_username": os.getenv("BOT_USERNAME", "").lstrip("@"),
+        },
+    )
+    response["Cache-Control"] = "no-store"
     return response
 
+
 def health(request):
-    return JsonResponse({"ok":True,"version":"2.3.1"})
+    return JsonResponse(
+        {
+            "ok": True,
+            "version": "2.4",
+            "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
+        }
+    )
+
 
 @require_POST
 def auth(request):
-    raw=body(request).get("initData","")
-    if not isinstance(raw,str) or len(raw)>16384:
+    raw = body(request).get("initData", "")
+    if not isinstance(raw, str) or len(raw) > 16384:
         return err("Некорректные данные")
+    avatar = ""
     if raw:
-        token=os.getenv("BOT_TOKEN","")
+        token = os.getenv("BOT_TOKEN", "")
         if not token:
-            return err("BOT_TOKEN не настроен",503)
+            return err("BOT_TOKEN не настроен", 503)
         try:
-            pairs=parse_qsl(raw,strict_parsing=True)
-            fields=dict(pairs)
-            if len(pairs)!=len(fields): raise ValueError()
-            supplied=fields.pop("hash")
-            canonical="\n".join(k+"="+v for k,v in sorted(fields.items()))
-            secret=hmac.new(b"WebAppData",token.encode(),hashlib.sha256).digest()
-            expected=hmac.new(secret,canonical.encode(),hashlib.sha256).hexdigest()
-            if not hmac.compare_digest(supplied,expected): raise ValueError()
-            if not -60<=time.time()-int(fields["auth_date"])<=86400: raise ValueError()
-            user=json.loads(fields["user"])
-            uid=int(user["id"])
-            if uid<=0: raise ValueError()
-            if blocked("tg:"+str(uid)):return err("Account restricted",403)
-            request.session["player"]="tg:"+str(uid)
-            request.session["verified_telegram_at"]=int(fields["auth_date"])
-            request.session["name"]=" ".join(str(user.get("first_name") or "Игрок").split())[:100] or "Игрок"
-        except (KeyError,ValueError,TypeError,OverflowError,AttributeError):
-            return err("Telegram: проверка подписи не пройдена",403)
+            pairs = parse_qsl(raw, strict_parsing=True)
+            fields = dict(pairs)
+            if len(pairs) != len(fields):
+                raise ValueError()
+            supplied = fields.pop("hash")
+            canonical = "\n".join(k + "=" + v for k, v in sorted(fields.items()))
+            secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+            expected = hmac.new(secret, canonical.encode(), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(supplied, expected):
+                raise ValueError()
+            if not -60 <= time.time() - int(fields["auth_date"]) <= 86400:
+                raise ValueError()
+            user = json.loads(fields["user"])
+            uid = user["id"]
+            if type(uid) is not int or not 0 < uid < 2**63:
+                raise ValueError()
+            photo = str(user.get("photo_url", ""))
+            url = urlsplit(photo)
+            if (
+                len(photo) <= 512
+                and url.scheme == "https"
+                and (
+                    url.hostname in ("t.me", "telegram.org")
+                    or (url.hostname or "").endswith((".telegram.org", ".telesco.pe"))
+                )
+            ):
+                avatar = photo
+            if blocked("tg:" + str(uid)):
+                return err("Account restricted", 403)
+            request.session["player"] = "tg:" + str(uid)
+            request.session["verified_telegram_at"] = int(fields["auth_date"])
+            request.session["name"] = (
+                " ".join(str(user.get("first_name") or "Игрок").split())[:100]
+                or "Игрок"
+            )
+        except (
+            KeyError,
+            ValueError,
+            TypeError,
+            OverflowError,
+            AttributeError,
+            RecursionError,
+        ):
+            return err("Telegram: проверка подписи не пройдена", 403)
     elif not request.session.get("player"):
-        request.session["player"]="guest:"+uuid.uuid4().hex
-        request.session["name"]="Гость"
-    if blocked(request.session.get("player","")):return err("Account restricted",403)
-    Profile.objects.update_or_create(player=request.session["player"],defaults={"name":request.session["name"]})
-    return JsonResponse({"name":request.session["name"],"admin":is_owner(request)})
+        request.session["player"] = "guest:" + uuid.uuid4().hex
+        request.session["name"] = "Гость"
+    if blocked(request.session.get("player", "")):
+        return err("Account restricted", 403)
+    profile, _ = Profile.objects.get_or_create(
+        player=request.session["player"],
+        defaults={"name": request.session["name"], "avatar": avatar},
+    )
+    if raw and (profile.name != request.session["name"] or profile.avatar != avatar):
+        profile.name = request.session["name"]
+        profile.avatar = avatar
+        profile.save(update_fields=["name", "avatar"])
+    return JsonResponse(
+        {
+            "name": request.session["name"],
+            "admin": is_owner(request),
+            "avatar": profile.avatar,
+            "telegram": profile.pk.startswith("tg:"),
+            "opening": {"fen": chess.STARTING_FEN, "legal": position_info(())[2]},
+        }
+    )
+
 
 def player(request):
-    return request.session.get("player","")
+    return request.session.get("player", "")
+
 
 @lru_cache(maxsize=128)
 def cached_board(moves):
-    b=chess.Board()
-    for uci in moves:b.push_uci(uci)
+    b = chess.Board()
+    for uci in moves:
+        b.push_uci(uci)
     return b
+
 
 def board(r):
     return cached_board(tuple(r.moves)).copy(stack=True)
 
+
 def parse_move(value):
-    if not isinstance(value,str) or len(value) not in (4,5):raise ValueError("Invalid move")
+    if not isinstance(value, str) or len(value) not in (4, 5):
+        raise ValueError("Invalid move")
     return chess.Move.from_uci(value)
 
-def clock(r,b,now):
-    w,k=r.white_ms,r.black_ms
-    if r.started and not r.result and r.seconds:
-        elapsed=max(0,int((now-r.started).total_seconds()*1000))
-        if b.turn: w=max(0,w-elapsed)
-        else: k=max(0,k-elapsed)
-    return w,k
 
-def tick(r,b,now):
-    w,k=clock(r,b,now)
-    if r.started and r.seconds and not r.result and (w==0 or k==0):
-        r.white_ms,r.black_ms=w,k
-        winner=chess.BLACK if w==0 else chess.WHITE
-        r.result="1/2-1/2" if b.has_insufficient_material(winner) else ("0-1" if w==0 else "1-0")
-        r.save(update_fields=["white_ms","black_ms","result"]);competition.settle(r);notify(r.pk)
+def clock(r, b, now):
+    w, k = r.white_ms, r.black_ms
+    if r.started and not r.result and r.seconds:
+        elapsed = max(0, int((now - r.started).total_seconds() * 1000))
+        if b.turn:
+            w = max(0, w - elapsed)
+        else:
+            k = max(0, k - elapsed)
+    return w, k
+
+
+def tick(r, b, now):
+    w, k = clock(r, b, now)
+    if r.started and r.seconds and not r.result and (w == 0 or k == 0):
+        winner = chess.BLACK if w == 0 else chess.WHITE
+        results.timeout(
+            r,
+            b,
+            "1/2-1/2"
+            if b.has_insufficient_material(winner)
+            else ("0-1" if w == 0 else "1-0"),
+        )
+        r.white_ms, r.black_ms = w, k
+        r.save(
+            update_fields=[
+                "white_ms",
+                "black_ms",
+                "result",
+                "ending",
+                "finished_at",
+                "draw_by",
+            ]
+        )
+        competition.settle(r)
+        notify(r.pk)
+
 
 @lru_cache(maxsize=128)
 def replay_info(moves):
-    replay=chess.Board()
-    san=[]
-    frames=[]
-    captured={"white":[],"black":[]}
-    for i,uci in enumerate(moves):
-        m=chess.Move.from_uci(uci)
+    replay = chess.Board()
+    san = []
+    frames = []
+    captured = {"white": [], "black": []}
+    for i, uci in enumerate(moves):
+        m = chess.Move.from_uci(uci)
         san.append(replay.san(m))
         if replay.is_capture(m):
-            victim=replay.piece_at(m.to_square) if not replay.is_en_passant(m) else chess.Piece(chess.PAWN,not replay.turn)
-            if victim:captured["white" if replay.turn else "black"].append(victim.symbol())
-        paths=[uci[:4]]
+            victim = (
+                replay.piece_at(m.to_square)
+                if not replay.is_en_passant(m)
+                else chess.Piece(chess.PAWN, not replay.turn)
+            )
+            if victim:
+                captured["white" if replay.turn else "black"].append(victim.symbol())
+        paths = [uci[:4]]
         if replay.is_castling(m):
-            rank=chess.square_rank(m.from_square)
-            kingside=replay.is_kingside_castling(m)
-            paths.append(chess.square_name(chess.square(7 if kingside else 0,rank))+chess.square_name(chess.square(5 if kingside else 3,rank)))
+            rank = chess.square_rank(m.from_square)
+            kingside = replay.is_kingside_castling(m)
+            paths.append(
+                chess.square_name(chess.square(7 if kingside else 0, rank))
+                + chess.square_name(chess.square(5 if kingside else 3, rank))
+            )
         replay.push(m)
-        if i>=len(moves)-2:
-            frames.append({"ply":i+1,"fen":replay.fen(),"uci":uci,"paths":paths})
-    return san,frames,captured
+        if i >= len(moves) - 2:
+            frames.append(
+                {"ply": i + 1, "fen": replay.fen(), "uci": uci, "paths": paths}
+            )
+    return san, frames, captured
+
 
 @lru_cache(maxsize=128)
 def position_info(moves):
-    b=cached_board(moves).copy(stack=True)
-    legal=list(b.legal_moves)
-    return b.fen(),b.is_check(),[m.uci() for m in legal],[m.uci() for m in legal if b.is_capture(m)],b.can_claim_draw()
+    b = cached_board(moves).copy(stack=True)
+    legal = list(b.legal_moves)
+    return (
+        b.fen(),
+        b.is_check(),
+        [m.uci() for m in legal],
+        [m.uci() for m in legal if b.is_capture(m)],
+        b.can_claim_draw(),
+    )
+
 
 @lru_cache(maxsize=128)
 def bot_goal(moves):
-    return bot_strategy.last_move_goal(cached_board(moves)) if moves and len(moves)%2==0 else ""
+    return (
+        bot_strategy.last_move_goal(cached_board(moves))
+        if moves and len(moves) % 2 == 0
+        else ""
+    )
 
-def payload(r,uid):
-    if r.result:competition.settle(r)
-    moves=tuple(r.moves);b=board(r)
-    w,k=clock(r,b,timezone.now())
-    san,frames,captured=replay_info(moves)
-    fen,check,all_legal,all_captures,claim=position_info(moves)
-    color="white" if uid==r.white else "black" if uid==r.black else ""
-    can_move=r.mode!="demo" and not r.result and bool(r.black) and (r.mode=="local" or color==("white" if b.turn else "black"))
-    return {"id":str(r.id),"fen":fen,"turn":"white" if b.turn else "black","color":color,
-      "white":r.white_name,"black":r.black_name,"waiting":not bool(r.black),"mode":r.mode,"bot_goal":bot_goal(moves) if r.mode=="bot" else "",
-      "legal":all_legal if can_move else [],"captures":all_captures if can_move else [],"frames":frames,"can_move":can_move,
-      "claim_draw":bool(can_move and claim),"moves":san,"captured":captured,"last":r.moves[-1] if r.moves else "","check":check,"result":r.result,
-      "watch_allowed":r.watch_white if uid==r.white else r.watch_black,"watch_public":r.watch_white and r.watch_black and not r.rated,"white_ms":w,"black_ms":k,"seconds":r.seconds,"increment":r.increment,"rated":r.rated,
-      "draw_offer":("mine" if r.draw_by==uid else "incoming") if r.draw_by and not r.result else "",
-      "rematch_offer":("mine" if r.rematch_by==uid else "incoming") if r.rematch_by and not r.rematch_room else "",
-      "rematch_room":str(r.rematch_room) if r.rematch_room else ""}
+
+def payload(r, uid):
+    if r.result:
+        competition.settle(r)
+    moves = tuple(r.moves)
+    b = board(r)
+    w, k = clock(r, b, timezone.now())
+    san, frames, captured = replay_info(moves)
+    fen, check, all_legal, all_captures, claim = position_info(moves)
+    color = "white" if uid == r.white else "black" if uid == r.black else ""
+    can_move = (
+        r.mode != "demo"
+        and not r.result
+        and bool(r.black)
+        and (r.mode == "local" or color == ("white" if b.turn else "black"))
+    )
+    return {
+        **results.facts(r, competition.category(r.seconds, r.increment), b),
+        "id": str(r.id),
+        "fen": fen,
+        "turn": "white" if b.turn else "black",
+        "color": color,
+        "white": r.white_name,
+        "black": r.black_name,
+        "waiting": not bool(r.black),
+        "mode": r.mode,
+        "level": r.level,
+        "bot_goal": bot_goal(moves) if r.mode == "bot" else "",
+        "legal": all_legal if can_move else [],
+        "captures": all_captures if can_move else [],
+        "frames": frames,
+        "can_move": can_move,
+        "claim_draw": bool(can_move and claim),
+        "moves": san,
+        "captured": captured,
+        "last": r.moves[-1] if r.moves else "",
+        "check": check,
+        "result": r.result,
+        "watch_allowed": r.watch_white if uid == r.white else r.watch_black,
+        "watch_public": r.watch_white and r.watch_black and not r.rated,
+        "white_ms": w,
+        "black_ms": k,
+        "seconds": r.seconds,
+        "increment": r.increment,
+        "rated": r.rated,
+        "draw_offer": ("mine" if r.draw_by == uid else "incoming")
+        if r.draw_by and not r.result
+        else "",
+        "rematch_offer": ("mine" if r.rematch_by == uid else "incoming")
+        if r.rematch_by and not r.rematch_room
+        else "",
+        "rematch_room": str(r.rematch_room) if r.rematch_room else "",
+    }
+
 
 @require_POST
 def new(request):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
-    data=body(request)
-    mode=data.get("mode")
-    if mode not in ("friend","local","bot","match"):return err("Неизвестный режим")
-    seconds=data.get("seconds",300);level=data.get("level",3);increment=data.get("increment",0)
-    if any(type(x) is not int for x in (seconds,level,increment)):return err("Неверные настройки")
-    if not 0<=seconds<=10800 or not 0<=increment<=60 or (not seconds and increment) or level not in BOT_LEVELS:return err("Неверные настройки")
-    if mode=="match" and data.get("rated") is True and (not uid.startswith("tg:") or not seconds):return err("Рейтинг доступен подтверждённым аккаунтам Telegram с часами",403)
-    rated=data.get("rated") is True and mode=="match" and uid.startswith("tg:") and seconds>0
-    if not switch_enabled(mode) or (rated and not switch_enabled("rated")):return err("New games disabled for this mode",503)
-    name=request.session["name"]
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
+    data = body(request)
+    mode = data.get("mode")
+    if mode not in ("friend", "local", "bot", "match"):
+        return err("Неизвестный режим")
+    seconds = data.get("seconds", 300)
+    level = data.get("level", 3)
+    increment = data.get("increment", 0)
+    if any(type(x) is not int for x in (seconds, level, increment)):
+        return err("Неверные настройки")
+    if (
+        not 0 <= seconds <= 10800
+        or not 0 <= increment <= 60
+        or (not seconds and increment)
+        or level not in BOT_LEVELS
+    ):
+        return err("Неверные настройки")
+    if (
+        mode == "match"
+        and data.get("rated") is True
+        and (not uid.startswith("tg:") or not seconds)
+    ):
+        return err("Рейтинг доступен подтверждённым аккаунтам Telegram с часами", 403)
+    rated = (
+        data.get("rated") is True
+        and mode == "match"
+        and uid.startswith("tg:")
+        and seconds > 0
+    )
+    if mode == "bot" and results.playing_rated(uid):
+        return err("Заверши активную рейтинговую партию", 409)
+    if not switch_enabled(mode) or (rated and not switch_enabled("rated")):
+        return err("New games disabled for this mode", 503)
+    name = request.session["name"]
     with transaction.atomic():
-        if mode=="match":
+        if mode == "match":
+            if rated:
+                with connection.cursor() as cursor:
+                    if connection.vendor == "postgresql":
+                        cursor.execute(
+                            "SELECT pg_advisory_xact_lock(%s,%s)", [7319, -1]
+                        )
+                existing = Room.objects.filter(
+                    Q(white=uid) | Q(black=uid), rated=True, result=""
+                ).first()
+                if existing:
+                    return JsonResponse(payload(existing, uid))
             # Serialize matching in a pool across PostgreSQL workers. Without this,
             # simultaneous arrivals can both create an empty room or join twice.
-            if connection.vendor=="postgresql":
-                pool=seconds*128+increment*2+int(rated)
-                with connection.cursor() as cur:cur.execute("SELECT pg_advisory_xact_lock(%s,%s)",[7319,pool])
+            if connection.vendor == "postgresql":
+                pool = seconds * 128 + increment * 2 + int(rated)
+                with connection.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_xact_lock(%s,%s)", [7319, pool])
             from .models import Moderation
-            candidates=Room.objects.select_for_update().filter(mode="match",black="",seconds=seconds,increment=increment,rated=rated,result="").exclude(white=uid).exclude(white__in=Moderation.objects.filter(blocked=True).values("profile_id")).order_by("created")
+
+            candidates = (
+                Room.objects.select_for_update()
+                .filter(
+                    mode="match",
+                    black="",
+                    seconds=seconds,
+                    increment=increment,
+                    rated=rated,
+                    result="",
+                )
+                .exclude(white=uid)
+                .exclude(
+                    white__in=Moderation.objects.filter(blocked=True).values(
+                        "profile_id"
+                    )
+                )
+                .order_by("created")
+            )
             if rated:
-                cat=competition.category(seconds,increment)
-                own=competition.rating_value(uid,cat)
-                candidates=candidates.filter(white__startswith="tg:")
-                r=next((x for x in candidates[:30] if abs(competition.rating_value(x.white,cat)-own)<=200),None)
-            else:r=candidates.first()
+                cat = competition.category(seconds, increment)
+                own = competition.rating_value(uid, cat)
+                candidates = candidates.filter(white__startswith="tg:")
+                pool = list(candidates[:30])
+                from .models import Rating
+
+                ratings = dict(
+                    Rating.objects.filter(
+                        profile_id__in=[x.white for x in pool], category=cat
+                    ).values_list("profile_id", "value")
+                )
+                r = next(
+                    (x for x in pool if abs(ratings.get(x.white, 800) - own) <= 200),
+                    None,
+                )
+            else:
+                r = candidates.first()
             if r:
-                r.black=uid;r.black_name=name;r.started=timezone.now();r.save();notify(r.pk)
-                return JsonResponse(payload(r,uid))
-            existing=Room.objects.filter(mode="match",white=uid,black="",seconds=seconds,increment=increment,rated=rated,result="").first()
-            if existing:return JsonResponse(payload(existing,uid))
-        r=Room.objects.create(white=uid,white_name=name,black="engine" if mode=="bot" else uid if mode=="local" else "",
-          black_name="Stockfish · "+BOT_LEVELS[level][0] if mode=="bot" else "Чёрные" if mode=="local" else "",mode=mode,level=level,seconds=seconds,increment=increment,rated=rated,
-          white_ms=seconds*1000,black_ms=seconds*1000,started=timezone.now() if mode in ("local","bot") else None)
-        return JsonResponse(payload(r,uid))
+                r.black = uid
+                r.black_name = name
+                r.started = r.began_at = timezone.now()
+                r.save()
+                notify(r.pk)
+                return JsonResponse(payload(r, uid))
+            existing = Room.objects.filter(
+                mode="match",
+                white=uid,
+                black="",
+                seconds=seconds,
+                increment=increment,
+                rated=rated,
+                result="",
+            ).first()
+            if existing:
+                return JsonResponse(payload(existing, uid))
+        r = Room.objects.create(
+            white=uid,
+            white_name=name,
+            black="engine" if mode == "bot" else uid if mode == "local" else "",
+            black_name="Stockfish · " + BOT_LEVELS[level][0]
+            if mode == "bot"
+            else "Чёрные"
+            if mode == "local"
+            else "",
+            mode=mode,
+            level=level,
+            seconds=seconds,
+            increment=increment,
+            rated=rated,
+            white_ms=seconds * 1000,
+            black_ms=seconds * 1000,
+            began_at=timezone.now() if mode in ("local", "bot") else None,
+            started=timezone.now() if mode in ("local", "bot") else None,
+        )
+        return JsonResponse(payload(r, uid))
+
 
 @require_POST
 def join(request):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
-    try: code=uuid.UUID(str(body(request).get("id","")))
-    except ValueError:return err("Неверный код комнаты")
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
+    try:
+        code = uuid.UUID(str(body(request).get("id", "")))
+    except ValueError:
+        return err("Неверный код комнаты")
     with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r:return err("Комната не найдена",404)
-        if uid in (r.white,r.black):return JsonResponse(payload(r,uid))
-        if r.black or r.result or r.rated:return err("Комната уже занята или рейтинговая",409)
-        r.black=uid;r.black_name=request.session["name"];r.started=timezone.now();r.save();notify(r.pk)
-        return JsonResponse(payload(r,uid))
+        r = Room.objects.select_for_update().filter(pk=code).first()
+        if not r:
+            return err("Комната не найдена", 404)
+        if uid in (r.white, r.black):
+            return JsonResponse(payload(r, uid))
+        if r.black or r.result or r.rated:
+            return err("Комната уже занята или рейтинговая", 409)
+        r.black = uid
+        r.black_name = request.session["name"]
+        r.started = r.began_at = timezone.now()
+        r.save()
+        notify(r.pk)
+        return JsonResponse(payload(r, uid))
+
 
 @require_GET
-def room(request,code):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
+def room(request, code):
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
     with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        tick(r,board(r),timezone.now())
-        return JsonResponse(payload(r,uid))
+        r = Room.objects.select_for_update().filter(pk=code).first()
+        if not r or uid not in (r.white, r.black):
+            return err("Нет доступа", 404)
+        tick(r, board(r), timezone.now())
+        return JsonResponse(payload(r, uid))
 
-def finish_move(r,b,m,now):
-    r.white_ms,r.black_ms=clock(r,b,now)
+
+def finish_move(r, b, m, now):
+    r.white_ms, r.black_ms = clock(r, b, now)
     if r.seconds:
-        if b.turn:r.white_ms+=r.increment*1000
-        else:r.black_ms+=r.increment*1000
+        if b.turn:
+            r.white_ms += r.increment * 1000
+        else:
+            r.black_ms += r.increment * 1000
     b.push(m)
-    r.moves=[*r.moves,m.uci()]
-    outcome=b.outcome(claim_draw=False)
-    if outcome:r.result=outcome.result()
-    r.started=now
+    r.moves = [*r.moves, m.uci()]
+    outcome = b.outcome(claim_draw=False)
+    if outcome:
+        results.finish(r, outcome.result(), outcome.termination.name.lower(), now)
+    r.started = now
+
 
 @require_POST
-def move(request,code):
-    uid=player(request)
-    data=body(request)
-    if not uid:return err("Сначала войдите",401)
+def move(request, code):
+    uid = player(request)
+    data = body(request)
+    if not uid:
+        return err("Сначала войдите", 401)
     with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        b=board(r);now=timezone.now();tick(r,b,now)
-        if r.result or not r.black:return err("Партия не активна",409)
-        if r.mode=="demo":return err("Private demo only",403)
-        if type(data.get("ply")) is not int or data["ply"]!=len(r.moves):return err("Позиция изменилась",409)
-        if r.mode!="local" and uid!=(r.white if b.turn else r.black):return err("Не ваш ход",403)
-        try:m=parse_move(data.get("move",""))
-        except (ValueError,TypeError):return err("Некорректный ход")
-        if m not in b.legal_moves:return err("Недопустимый ход")
-        if r.draw_by and r.draw_by!=uid:r.draw_by=""
-        finish_move(r,b,m,now)
-        if r.mode=="bot" and not r.result:
+        r = Room.objects.select_for_update().filter(pk=code).first()
+        if not r or uid not in (r.white, r.black):
+            return err("Нет доступа", 404)
+        b = board(r)
+        now = timezone.now()
+        tick(r, b, now)
+        if r.result or not r.black:
+            return err("Партия не активна", 409)
+        if r.mode == "demo":
+            return err("Private demo only", 403)
+        if r.mode == "bot" and results.playing_rated(uid):
+            return err("Заверши активную рейтинговую партию", 409)
+        if type(data.get("ply")) is not int or data["ply"] != len(r.moves):
+            return err("Позиция изменилась", 409)
+        if r.mode != "local" and uid != (r.white if b.turn else r.black):
+            return err("Не ваш ход", 403)
+        try:
+            m = parse_move(data.get("move", ""))
+        except (ValueError, TypeError):
+            return err("Некорректный ход")
+        if m not in b.legal_moves:
+            return err("Недопустимый ход")
+        if r.draw_by and r.draw_by != uid:
+            r.draw_by = ""
+        finish_move(r, b, m, now)
+        if r.mode == "bot" and not r.result:
             try:
-                reply=engine_reply(r,b)
-                tick(r,b,timezone.now())
+                reply = engine_reply(r, b)
+                tick(r, b, timezone.now())
                 if not r.result:
-                    if reply is None or reply not in b.legal_moves:raise chess.engine.EngineError("Invalid engine move")
-                    finish_move(r,b,reply,timezone.now())
-            except (OSError,chess.engine.EngineError,TimeoutError):
+                    if reply is None or reply not in b.legal_moves:
+                        raise chess.engine.EngineError("Invalid engine move")
+                    finish_move(r, b, reply, timezone.now())
+            except (OSError, chess.engine.EngineError, TimeoutError):
                 transaction.set_rollback(True)
-                return err("Stockfish недоступен",503)
-        r.save();notify(r.pk)
-        return JsonResponse(payload(r,uid))
+                return err("Stockfish недоступен", 503)
+        r.save()
+        notify(r.pk)
+        return JsonResponse(payload(r, uid))
+
 
 @require_POST
-def resign(request,code):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
+def resign(request, code):
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
     with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        b=board(r);tick(r,b,timezone.now())
+        r = Room.objects.select_for_update().filter(pk=code).first()
+        if not r or uid not in (r.white, r.black):
+            return err("Нет доступа", 404)
+        b = board(r)
+        tick(r, b, timezone.now())
         if not r.result:
-            r.white_ms,r.black_ms=clock(r,b,timezone.now())
-            r.result="aborted" if not r.black else (("0-1" if b.turn else "1-0") if r.mode=="local" else ("0-1" if uid==r.white else "1-0"))
-            r.save();notify(r.pk)
-        return JsonResponse(payload(r,uid))
+            now = timezone.now()
+            r.white_ms, r.black_ms = clock(r, b, now)
+            winner = not b.turn if r.mode == "local" else uid != r.white
+            outcome = (
+                "1/2-1/2"
+                if b.has_insufficient_material(winner)
+                else ("1-0" if winner else "0-1")
+            )
+            results.finish(
+                r,
+                outcome if r.black else "aborted",
+                "resign" if r.black else "cancelled",
+                now,
+            )
+            r.save()
+            notify(r.pk)
+        return JsonResponse(payload(r, uid))
+
 
 @require_GET
 def history(request):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
-    items=Room.objects.filter(Q(white=uid)|Q(black=uid)).order_by("-created")[:50]
-    return JsonResponse({"games":[{"id":str(r.id),"white":r.white_name,"black":r.black_name,"mode":r.mode,"result":r.result,"plies":len(r.moves)} for r in items]})
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
+    items = Room.objects.filter(Q(white=uid) | Q(black=uid)).order_by("-created")[:50]
+    return JsonResponse(
+        {
+            "games": [
+                {
+                    "id": str(r.id),
+                    "white": r.white_name,
+                    "black": r.black_name,
+                    "mode": r.mode,
+                    "result": r.result,
+                    "plies": len(r.moves),
+                }
+                for r in items
+            ]
+        }
+    )
+
 
 @require_POST
-def claim_draw(request,code):
-    uid=player(request)
-    if not uid:return err("Сначала войдите",401)
+def claim_draw(request, code):
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
     with transaction.atomic():
-        r=Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white,r.black):return err("Нет доступа",404)
-        b=board(r);now=timezone.now();tick(r,b,now)
-        if r.result or not r.black:return err("Партия не активна",409)
-        if r.mode!="local" and uid!=(r.white if b.turn else r.black):return err("Не ваш ход",403)
+        r = Room.objects.select_for_update().filter(pk=code).first()
+        if not r or uid not in (r.white, r.black):
+            return err("Нет доступа", 404)
+        b = board(r)
+        now = timezone.now()
+        tick(r, b, now)
+        if r.result or not r.black:
+            return err("Партия не активна", 409)
+        if r.mode != "local" and uid != (r.white if b.turn else r.black):
+            return err("Не ваш ход", 403)
         # A valid claim can use the current position or a legal announced next move.
-        if not b.can_claim_draw():return err("Нет основания требовать ничью",409)
-        r.white_ms,r.black_ms=clock(r,b,now);r.result="1/2-1/2";r.draw_by=""
-        r.save();notify(r.pk)
-        return JsonResponse(payload(r,uid))
+        if not b.can_claim_draw():
+            return err("Нет основания требовать ничью", 409)
+        r.white_ms, r.black_ms = clock(r, b, now)
+        results.finish(
+            r,
+            "1/2-1/2",
+            "threefold_repetition"
+            if b.can_claim_threefold_repetition()
+            else "fifty_moves",
+            now,
+        )
+        r.save()
+        notify(r.pk)
+        return JsonResponse(payload(r, uid))

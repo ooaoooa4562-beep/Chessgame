@@ -5,3 +5,4 @@ dj-database-url>=2.3,<4
 psycopg[binary]>=3.2,<4
 channels[daphne]>=4.2,<5
 channels-redis>=4.2,<5
+whitenoise>=6.9,<7

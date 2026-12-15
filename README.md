@@ -1,45 +1,67 @@
-# NEX Chess 1.0 beta
-Telegram Mini App: Django, python-chess, Stockfish and PostgreSQL.
+# NEX Chess 2.4 Professional Update
 
-See [DEPLOY.md](DEPLOY.md) for Render, Neon and BotFather configuration.
+Шахматы для Telegram Mini App и браузера. Сервер на Django 5.2 и python-chess проверяет каждый ход, ведёт часы и определяет результат. Daphne обслуживает HTTP и WebSocket. Клиент использует HTML, CSS и JavaScript без сборщика. Фигуры, логотип и иконки находятся в проекте. Шрифт Manrope поставляется вместе с лицензией OFL.
 
-Includes local chess, online rooms, automatic matchmaking, computer play, timers and game history. Polling is used for synchronization. Not yet deployed or end-to-end tested.
+[Развёртывание](DEPLOY.md) · [API](API.md) · [Проверки и ограничения](VERIFICATION.md)
 
-1.2 beta adds private player profiles, friend requests by code, earned medals, interactive lessons, draw offers and consensual rematches.
+## Как играть
 
-## 2.0 alpha (stage 1)
-Adds optional rated Telegram matchmaking, four Elo pools (800, K=32), idempotent rating history, increment and custom clocks, persistent medals, 50 generated and validated mate-in-one endgames, daily puzzle, replay/PGN export, themes, drag input, sound and active game restoration. Rematches are unrated. Rating pools use base + 40 increments. No third-party artwork. HTTP polling remains; WebSockets, analysis, tournaments, Chess960, PGN import, premoves and browser/device QA are not yet complete. Synthetic endgames are educational, not games from a puzzle corpus. 
+На главной выберите контроль времени и соперника. Для первого хода белыми можно нажать две клетки на стартовой доске и выбрать компьютер или игру на одном устройстве. В Telegram доступны рейтинговый поиск и недельные лиги. По коду комнаты можно сыграть с другом. Для наблюдения нужно согласие обоих участников нерейтинговой онлайн-партии.
 
-Stage 2 adds Django Channels notifications, reconnect and HTTP fallback, exact capture history and server-validated premoves. Single-process deployment uses an in-memory layer; REDIS_URL enables a shared layer. Docker build runs Django checks and tests before publishing. No Redis service purchased.
+На доске работают нажатия, перетаскивание, предходы и выбор превращения. В настройках можно изменить тему, доску, скорость анимаций, подсказки, звук и вибрацию. Поддерживаются русский, английский и узбекский на латинице.
 
-Stage 3: bounded Stockfish review of completed participant games. Analysis is per requested move, cached in PostgreSQL, with a single engine slot and 20 new move requests per minute. Evaluation uses 0.25 seconds/depth <=14; accuracy is approximate (100 * exp(-centipawn_loss/180)); Brilliant is a conservative sacrifice heuristic, not a Chess.com score; Missed denotes a mate score lost. Chart shows analyzed moves only, not fabricated values. Analysis is disabled for a player with an active rated match. No automatic whole-game heavy job is scheduled.
+После последней анимации появляется результат с причиной, счётом, фактическим изменением Elo, числом ходов, взятий и длительностью. В локальной партии экран общий и показывает победившую сторону. Отмена поиска не считается поражением. Для старых записей неизвестная длительность обозначается прочерком. Партии уже хранятся на сервере. Сохранение выгружает PGN и добавляет запись в избранное браузера. Фильтры истории работают с последними 50 партиями.
 
-Nine bot difficulty presets: levels 7/8/9 are Кошмар, Непредсказуемый, Невозможный; Stockfish skill 19/20/20 with 1.1/1.8/3.0 second maximum search budgets. Level 9 has no explicit depth cap. Actual strength depends on hardware, time control and position. No human player imitation or calibrated Elo claim.
+В профиле отображаются статистика, серия побед, любимый режим, рейтинги, друзья и медали. Локальные партии и демонстрации исключены из личной статистики. История графика охватывает последние 100 изменений по всем категориям. Избранное и настройки сохраняются на устройстве.
 
-## 2.1 alpha
-Puzzle Rush (3 or 5 minutes) and Survival (untimed) use server-owned shuffled unique positions, three mistakes maximum, personal records and durable runs. The current pool has 50 mate-in-one puzzles; clearing the pool ends a run. Retry an analyzed Inaccuracy/Mistake/Missed/Blunder against the cached Stockfish best move without altering the original match. Spectating is read-only, opt-in on both sides, unrated online games only. Eight weekly leagues award 3 points for a rated win, 1 for a draw, zero for a loss, with a published points threshold per tier; advance one tier on the first visit or rated result after a qualifying UTC week. No demotion; this is a threshold-based system, not Chess.com division matchmaking. Existing data retained by migration 0005.
+В разделе задач доступны 50 проверяемых позиций на мат в один ход, задача дня, Puzzle Rush на 3 или 5 минут и Puzzle Survival. Испытание заканчивается после трёх ошибок, истечения времени или исчерпания набора. Сервер хранит прогресс испытания и запрещает обычные подсказки и проверку отдельных задач до его завершения. Старые данные об уроках сохраняются в БД.
 
-## 2.1.1 audit
-Fixes premature draw claims, timeout settlement, zero-move rating farming, strict malformed input handling, queue cancellation, matching serialization on PostgreSQL, theme square colors, promotion in training and premove, timeout recovery, spectator clock finalization and PGN name escaping. Regression tests cover castling/en passant, threefold claim, invalid JSON values, rating settlement and cancellation. A complete browser/Telegram/device test run is still required.
+## Рейтинг и лиги
 
-## 2.1.2 responsiveness
-Pointer-up handles taps and drag/drop in one event path; keyboard activation remains supported. Visual prediction updates immediately with authoritative server confirmation and rollback/resync on rejection. Animations last 85ms without blocking input; piece nodes and move history are reused. Cached board and replay calculations and a lazy reusable Stockfish reduce repeated work. Strongest three search budgets remain unchanged. Real-device latency still needs verification.
+Стартовый рейтинг каждой категории составляет 800, коэффициент K равен 32. Категорию определяет сумма начальных секунд и 40 добавлений. До 180 секунд используется Bullet, до 600 Blitz, до 1800 Rapid, далее Classical. Изменения сохраняются отдельно для каждой стороны один раз. Соглашение или сдача раньше двух полуходов не дают рейтинга и очков. Реванш всегда тренировочный.
 
-## 2.1.3 Smooth Touch
-Tap moves glide over 160ms; actual SVG piece follows pointer with requestAnimationFrame, with 130ms landing and 140ms return for invalid drops. Input remains non-blocking and optimistic server-validated. Drag is canceled on pointer cancellation, blur, board flip, position change or leaving game. Reduced-motion preference disables easing but preserves direct drag.
+В восьми лигах за рейтинговую победу начисляется 3 очка, за ничью 1. При достижении недельной цели переход на следующую ступень выполняется при первом посещении или результате после границы недели UTC.
 
-## 2.1.4 compositor board
-Main-board pieces use transform-only positioning and 230ms compositor glides for every move. Pointer samples apply directly with cached board geometry and preserved grab offset. Unchanged polls skip board marker and UI reconstruction. Multiple missed frames animate in sequence; active drags survive an opponent move if the held piece is unchanged. Animation explicitly on/off follows the in-app preference; CSS transition fallback for WebViews. Telegram vertical swipe conflicts disabled when supported. Real-device FPS/latency not measured.
+## Stockfish и NEX Strategy Engine
 
-## 2.2.0 localization and quality of life
-Russian, English and Latin-script Uzbek locale, stored on device. Interface, standard API messages, lessons, puzzle labels and league labels translated; chess notation and custom player names are preserved. New local preferences: coordinates, legal hints, last move, check, captured material, move list, haptics, animation speed, contrast, focus, low clock warning; connection status; history search, mode/result filters and favorites; PGN download, FEN copy, autoplay and study hints. No schema changes. Favorites/preferences are local only and limited to retrieved history. No hints in timed challenges via UI. Browser performance requires device verification.
+Предусмотрены девять уровней. На первых шести сервер сравнивает легальные кандидаты Stockfish в пределах допустимой потери оценки. В расчёт входят центр, развитие, безопасность короля, пешки, проходные, материал, атаки, защита, связки, вилки, открытые линии, подвижность и активность короля в эндшпиле. Известный форсированный мат имеет приоритет. Три верхних уровня используют решение движка напрямую с максимальными бюджетами 1,1, 1,8 и 3 секунды. Реальная сила зависит от позиции, часов и оборудования.
 
-## 2.2.1 NEX Strategy
-Levels 1–6 evaluate multiple legal Stockfish candidates with distinct shallow depth caps and bounded score-loss tolerance. A deterministic positional layer considers development, center, king safety, pawn structure/passed pawns, piece pressure/defense and activity. Known mating lines and tactical evaluation take precedence. Levels 7–9 retain native Stockfish search and prior budgets. The bot-only UI describes the observed effect of the previous move, not hidden engine reasoning. No new database or paid API. Actual playing strength is not calibrated to Elo; short search budgets can miss tactics.
+Анализ доступен участнику завершённой партии по одному полуходу. Запросы используют один слот на процесс, один поток движка, 16 МиБ хэша, до 0,25 секунды и глубины 14 на каждый из двух поисков. Результаты кэшируются в БД. Лимит составляет 20 новых запросов на игрока в минуту на процесс. При активной рейтинговой партии доступ к анализу, его кэшу, повтору ошибки и ходам компьютера закрыт сервером.
 
-## 2.3.0 owner control center
-Lessons retired (legacy progress retained in database; public routes removed); puzzles and challenges remain. Only signed Telegram initData for the fixed owner ID grants admin, expires after 24h. 32 bounded report views and matching CSV exports plus 25 targeted audited mutations/switches. CSV exports at most 1000 rows per request; list pages 50. No credentials/private friend codes exposed. Blocking is account-based, not device-based; cache invalidated after commit and expires after 30s. Mode switches affect new games/challenges; active games continue. Rated completed results are not editable. Admin controls use CSRF-protected POST with a reason and explicit confirmation. Device/browser and production authorization require verification.
-Mode switches also apply to newly created rematches. Blocked accounts are excluded from matchmaking and cannot open new room WebSockets. No device-wide ban or forced alteration of rated results.
+### Как читать оценку
 
-## 2.3.1 Arena redesign and private autoplay
-Fixes report search by casting searchable foreign-key and scalar columns to text. Owner-only autoplay creates an isolated, unrated demo room with two engines and no human opponent; one legal ply per authenticated request, stale-ply guard, maximum 240 plies and .65s engine search budget. No normal room accepts autoplay. Demo games excluded from player achievements/statistics. Pause/leave/background stops requesting new steps; an in-flight move can finish. Responsive Chess.com-inspired layout with original NEX branding and assets. No pixel-identical copy. Browser verification required.
+Ось графика показывает оценку с точки зрения белых с визуальным ограничением в ±7 пешек. Пропуски между независимыми оценками остаются пустыми. Потеря L измеряется в сантипешках с точки зрения сделавшего ход игрока. Она равна максимуму из нуля и разности оценок лучшего и выбранного ходов. Приблизительная точность хода равна `100 × exp(−min(L, 3000) / 180)`. Среднее каждой стороны учитывает только рассчитанные ходы.
+
+Классификация NEX применяет первое подходящее условие. Это эвристика, результат зависит от глубины и времени поиска.
+
+| Класс | Условие |
+|---|---|
+| Missed | Упущен найденный движком форсированный мат |
+| Great | Единственный легальный ход |
+| Brilliant | Выбран лучший ход с неотрицательной оценкой и возможной жертвой. Фигура стоимостью от трёх пешек остаётся под ударом без защиты, а взятый материал существенно дешевле |
+| Best | Совпадение с первым выбором Stockfish |
+| Excellent | L ≤ 15 |
+| Good | L ≤ 50 |
+| Inaccuracy | L ≤ 100 |
+| Mistake | L ≤ 200 |
+| Blunder | L > 200 |
+
+Для Inaccuracy, Mistake, Missed и Blunder можно повторить позицию и найти сохранённый лучший ход. Позиция исходной партии и её результат не меняются.
+
+## Разработка
+
+Используйте Python 3.12, Stockfish и отдельную локальную базу. Для быстрой проверки подойдёт SQLite. На сервере используйте PostgreSQL.
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+export DEBUG=1
+export DATABASE_URL=sqlite:///db.sqlite3
+export STOCKFISH_PATH=/usr/games/stockfish
+python manage.py migrate
+python manage.py collectstatic --noinput
+daphne -b 127.0.0.1 -p 8000 config.asgi:application
+```
+
+Откройте http://127.0.0.1:8000/. У гостя отдельная подписанная сессия. Для реального запуска в Telegram требуется HTTPS и настроенный серверный BOT_TOKEN. Секреты хранятся вне репозитория.

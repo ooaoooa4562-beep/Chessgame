@@ -1,13 +1,42 @@
-# Запуск NEX Chess
-1. Создайте PostgreSQL в Neon, скопируйте connection string с sslmode=require.
-2. В Render выберите New Web Service, репозиторий Chessgame, Docker, либо Blueprint render.yaml.
-3. Задайте DATABASE_URL, BOT_TOKEN, BOT_USERNAME (без @), SECRET_KEY (случайный секрет, Blueprint генерирует автоматически).
-4. После успешного запуска откройте https://<service>.onrender.com/health.
-5. В BotFather установите URL Mini App: /setmenubutton для кнопки меню, а для прямых приглашений настройте Main Mini App через /mybots → Bot Settings → Configure Mini App. URL — HTTPS адрес сервиса.
-6. Откройте мини-приложение в Telegram. Сервер проверяет подпись initData; в обычном браузере используется гостевой профиль.
-Для локального запуска: pip install -r requirements.txt; DEBUG=1 python manage.py migrate; DEBUG=1 python manage.py runserver. Для Stockfish задайте STOCKFISH_PATH, если исполняемый файл находится не в /usr/games/stockfish.
-Первая версия использует HTTP polling, не WebSocket; Neon необходим для сохранения на Render. Elo, турниры, анализ партии и тесты реального Telegram-сеанса пока не реализованы.
+# Развёртывание NEX Chess 2.4
 
-2.0 uses Daphne ASGI and Channels. Render free single-instance mode can use in-memory channel layer; configure REDIS_URL before increasing process/instance count. HTTP polling backs up notifications. Docker build runs checks and tests on a separate SQLite test database before starting production migrations. Ratings are opt-in only for verified Telegram accounts, 800 initial Elo, K=32, time classes base + 40 increments. Rematches are unrated. No existing data is deleted.
+## Существующий сервис Render
 
-For 2.1.1 the /health response includes version. Verify live deploy commit before advertising an update. Docker test gate uses isolated SQLite; no production tables are modified by tests. PostgreSQL queue matching uses an advisory transaction lock.
+1. Проверьте, что сервис использует репозиторий `ooaoooa4562-beep/Chessgame`, ветку `main`, Dockerfile в корне и путь проверки `/health`. Сохраните настройки существующего сервиса. Blueprint из `render.yaml` предназначен для первичного создания.
+2. Убедитесь, что на Neon доступна точка восстановления. Для проверки миграции используйте отдельную копию базы. Рабочий DATABASE_URL должен указывать на исходную БД. Для подключения через пулер используйте URL от Neon с TLS. В Django отключены серверные курсоры и подготовленные выражения psycopg для совместимости с пулером.
+3. Проверьте переменные окружения в Render. Не помещайте токен или строку подключения в код, Dockerfile, параметры сборки, скриншоты и журналы.
+4. При включённом автодеплое Render собирает версию после обновления main. Иначе запустите развёртывание выбранного коммита вручную в существующем сервисе. Не задавайте отдельную команду запуска поверх Docker CMD.
+5. Дождитесь успешной сборки, миграций и статуса Live. Сравните SHA деплоя с GitHub. В ответе `GET /health` должны быть `ok=true`, `version="2.4"` и первые 12 символов SHA, если Render передал RENDER_GIT_COMMIT. Проверка процесса не проверяет базу или движок.
+6. Проверьте загрузку `/static/nex/app.js`, игру с компьютером и ходы двух тестовых пользователей без рейтинга. В DevTools должно открыться соединение `/ws/room/<uuid>`. Проверьте повторный вход и историю после перезапуска.
+7. В BotFather используйте HTTPS-адрес сервиса для кнопки меню. Для приглашений через startapp настройте Main Mini App. Проверьте вход из настоящего Telegram на Android и iOS, полноэкранный режим, системные отступы и экспорт PGN.
+
+## Переменные окружения
+
+| Переменная | Назначение |
+|---|---|
+| SECRET_KEY | Постоянный случайный ключ Django. При смене теряются текущие подписанные сессии |
+| DATABASE_URL | Строка подключения PostgreSQL Neon. SQLite в файловой системе Render не сохраняется между деплоями |
+| BOT_TOKEN | Проверка подписи initData только на сервере |
+| BOT_USERNAME | Имя бота без @ для ссылок |
+| DEBUG | Для рабочего сервиса 0 |
+| ALLOWED_HOSTS | Дополнительные домены через запятую. Хост Render добавляется автоматически |
+| REDIS_URL | Общий channel layer при нескольких процессах или инстансах |
+| STOCKFISH_PATH | По умолчанию /usr/games/stockfish из образа |
+| PORT | Назначается Render, локально 10000 |
+
+Один экземпляр Daphne может работать с InMemoryChannelLayer. Для нескольких экземпляров заранее настройте существующий Redis и проверьте межпроцессную доставку событий. Кэш ограничителя анализа и переключателей режимов локален для процесса. На бесплатном тарифе учитывайте холодный старт и конкуренцию за CPU между партиями. Дополнительные сервисы автоматически не создаются.
+
+## Миграция и откат
+
+Версия основана на схеме 2.3.1. Миграция `0007_game_results` после `0006_moderation` добавляет avatar, began_at, finished_at и ending. Старые строки не переписываются расчётными датами. Для текстовых полей заданы значения по умолчанию и в БД. Сборка выполняет проверки, collectstatic и тесты в SQLite. При старте контейнера выполняются migrate и запуск Daphne от пользователя nex. Не запускайте тесты на рабочей Neon.
+
+При ошибке верните предыдущий успешный образ в Render. Оставьте дополнительные столбцы на месте, сохраните ключ и строку подключения. Перед исправлением проверьте журнал, версии миграций и доступность Neon. Не откатывайте схему автоматически и не запускайте миграции из альтернативной ветки 2.0.
+
+## Локальная проверка Docker
+
+```sh
+DOCKER_BUILDKIT=1 docker build -t nex-chess:2.4 .
+docker run --rm -p 127.0.0.1:10000:10000 -e DEBUG=1 -e DATABASE_URL=sqlite:////tmp/nex.db nex-chess:2.4
+```
+
+При необходимости доверенный сертификат прокси передаётся только на сборку через BuildKit secret pip_ca. Для проверки с локальной базой откройте http://127.0.0.1:10000/health.

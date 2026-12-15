@@ -1,647 +1,429 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#15181e"><title>NEX Chess</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>
-:root{color-scheme:dark;--bg:#15181e;--panel:#20252d;--muted:#aeb8c4;--text:#f6f7fa;--accent:#a9d66b;--light:#e5e8cb;--dark:#779556}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}button,input,select{font:inherit}button{cursor:pointer;color:var(--text);border:1px solid #3b4350;background:#303742;border-radius:12px;padding:12px;font-weight:650}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:2px}button.primary{background:var(--accent);color:#15200b;border:0}main{max-width:540px;margin:auto;padding:16px 16px calc(88px + env(safe-area-inset-bottom))}header{display:flex;align-items:center;gap:12px;margin-bottom:23px}.logo{background:var(--accent);color:#1a2412;font-size:29px;border-radius:14px;width:48px;height:48px;display:grid;place-items:center}h1{font-size:22px;margin:0;letter-spacing:-.6px}small,.muted{color:var(--muted)}h2{font-size:24px;margin:8px 0}h3{font-size:16px;margin:0 0 12px}.panel{background:var(--panel);padding:16px;border-radius:18px;margin:12px 0}.hero{background:linear-gradient(130deg,#303e29,#20252d);padding:20px;overflow:hidden;position:relative}.hero:after{content:"♞";font-size:130px;position:absolute;right:0;bottom:-25px;color:#b4da82;opacity:.15;pointer-events:none}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.stack{display:grid;gap:10px}.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modes button{text-align:left;min-height:95px}.modes strong{display:block;font-size:16px}.modes span{display:block;color:var(--muted);font-size:12px;margin-top:5px}.modes .symbol{font-size:26px;color:var(--accent);margin:0 0 8px}label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}select,input{width:100%;padding:12px;border:1px solid #444d5b;background:#191d23;border-radius:10px;color:var(--text);min-width:0}nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:#20252df5;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #363f4a;z-index:5}nav button{border:0;background:transparent;color:var(--muted);max-width:175px;flex:1;font-size:12px}nav button.active{color:var(--accent)}nav b{display:block;font-size:22px}.board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:8px;overflow:hidden;touch-action:manipulation}.sq{position:relative;border:0;padding:0;border-radius:0;aspect-ratio:1;display:grid;place-items:center;font-size:clamp(22px,9vw,48px);line-height:1;font-family:"DejaVu Sans","Segoe UI Symbol","Noto Sans Symbols 2",serif;font-weight:normal}.sq.light{background:var(--light)}.sq.dark{background:var(--dark)}.sq.selected{box-shadow:inset 0 0 0 4px #f3d14f}.sq.last{background:#bfca64}.sq.checked{background:#df6860}.sq.whitepiece{color:#fff; text-shadow:0 1px 2px #000,1px 0 #222,-1px 0 #222,0 -1px #222}.sq.blackpiece{color:#182018;text-shadow:0 1px 1px #ffffff77}.sq.target:after{content:"";width:25%;height:25%;background:#203a3377;border-radius:50%;position:absolute}.sq.capture:after{width:90%;height:90%;background:transparent;border:4px solid #203a3388}.coord{position:absolute;left:3px;top:3px;color:#30402f;font:600 10px system-ui}.file{left:auto;right:3px;top:auto;bottom:2px}.player{display:flex;align-items:center;justify-content:space-between;padding:12px 0;gap:10px}.clock{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;background:var(--panel);padding:8px 12px;border-radius:9px}.clock.on{background:var(--accent);color:#15200b}.status{min-height:40px;padding:10px 0;font-weight:650}.moves{max-height:110px;overflow:auto;display:grid;grid-template-columns:40px 1fr 1fr;gap:5px;font-variant-numeric:tabular-nums}.err{color:#ffac9e;min-height:22px;font-size:13px;overflow-wrap:anywhere}dialog{background:var(--panel);color:var(--text);border:1px solid #4b5665;border-radius:16px;padding:20px;width:min(90%,400px)}dialog::backdrop{background:#000a}.promotion{display:flex;gap:6px}.promotion button{flex:1;font-size:28px;padding:8px} [hidden]{display:none!important}.historyitem{width:100%;text-align:left;margin-bottom:8px}.historyitem small{display:block;margin-top:4px}.pill{display:inline-block;padding:5px 9px;border-radius:20px;background:#3b5030;color:#d0efa9;font-size:12px}
-
-/* Square geometry is independent of the viewport and piece content. */
-main{width:100%;min-width:0}header>*{min-width:0}.player strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.clock{flex-shrink:0}
-.board{position:relative;isolation:isolate;width:100%;min-width:0;aspect-ratio:1/1;grid-template-rows:repeat(8,minmax(0,1fr));overflow:hidden;contain:layout paint}
-.sq{width:100%;height:100%;min-width:0;min-height:0;aspect-ratio:auto;display:block;overflow:hidden;border:0;box-shadow:none}
-.sq.selected{background:#e2d263;box-shadow:inset 0 0 0 3px #f5e88d}
-.sq.target:after{inset:0;margin:auto;width:27%;height:27%;background:#162d224d;pointer-events:none;z-index:2}
-.sq.capture:after{width:100%;height:100%;border:clamp(3px,1vw,5px) solid #243b2e88;background:transparent;box-sizing:border-box}
-.sq:focus-visible{outline:2px solid #fff;outline-offset:-3px}
-.coord{z-index:1;font-size:clamp(7px,2.1vw,11px);pointer-events:none}
-.pieces{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
-.piece{position:absolute;width:12.5%;height:12.5%;display:grid;place-items:center;pointer-events:none}
-.piece svg{display:block;width:94%;height:94%;overflow:hidden;filter:drop-shadow(0 1px 1px #0004)}
-@media(prefers-reduced-motion:reduce){.piece{animation:none!important}}
-
-.socialgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric{background:#171b21;border-radius:12px;padding:12px;text-align:center}.metric strong{display:block;font-size:24px}.medal{border:1px solid #444d58;border-radius:12px;padding:10px;display:flex;gap:10px;align-items:center}.medal.locked{opacity:.55}.medal .mark{font-size:26px}.medal small{display:block}.medal progress{width:100%;accent-color:var(--accent)}.friendcard{border-bottom:1px solid #39414b;padding:10px 0}.friendcard strong{display:block;margin-bottom:8px;overflow-wrap:anywhere}.lessonboard{margin:12px 0}.lessonboard .sq{position:relative}.lessonboard .piece{inset:0;width:100%;height:100%}.lessonboard .sq.target:after{z-index:4}.lessonpick{width:100%;text-align:left;margin:5px 0}.compact{padding:8px;font-size:12px}nav button{padding:7px 3px;font-size:11px}
-
-/* NEX design system, responsive desktop and compact mobile. */
-:root{--bg:#242321;--panel:#302e2b;--accent:#91bc58;--light:#eeeed2;--dark:#769656;--text:#f5f3ee;--muted:#c2bfb8}body{background:var(--bg)}button{background:#403e3a;border-color:#535049}button.primary{background:var(--accent)}.logo{background:#86ad50}.hero{background:linear-gradient(125deg,#405334,#302e2b)}.panel{border:1px solid #ffffff0c}.board{border-radius:4px}.sq{touch-action:none}.row>*{min-width:0}nav{background:#302e2b;box-shadow:0 -5px 25px #0002}section:not([hidden]){animation:appear .15s ease-out}@keyframes appear{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}.preferences{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.preferences button{font-size:12px;padding:8px}.material{font-size:12px;color:var(--muted);min-height:18px}.rankings{display:grid;gap:6px}.rankrow{display:flex;justify-content:space-between;padding:8px;border-bottom:1px solid #7774}.light-theme{color-scheme:light;--bg:#eae8e2;--panel:#fff;--text:#232522;--muted:#50554e;--accent:#86b24f}.light-theme button:not(.primary):not(.sq){background:#e2e4df;color:#222;border-color:#aaa}.light-theme nav{background:#fff}.light-theme .metric,.light-theme select,.light-theme input{background:#eeeee8;color:#222}.light-theme .hero{background:#dbe6ce}.light-theme .clock.on{color:#14220c}body.no-motion *{animation:none!important;transition:none!important}.reviewboard .piece{inset:0;width:100%;height:100%}.reviewboard .sq{cursor:default}.reviewboard{margin:12px 0}.board.wood{--light:#f0d9b5;--dark:#b58863}.board.blue{--light:#e5eaf2;--dark:#6986ab}.pgn{width:100%;min-height:90px;background:var(--panel);color:var(--text)}@media(min-width:800px){main{max-width:790px;padding:24px 28px 28px 116px}nav{left:0;top:0;bottom:0;width:96px;right:auto;flex-direction:column;justify-content:flex-start;padding-top:24px;border-right:1px solid #7774}nav button{flex:0;min-height:68px}#game .board{max-width:560px;margin:auto}#game .player{max-width:560px;margin:auto}}@media(prefers-reduced-motion:reduce){section{animation:none!important}}
-.sq.premove{background:#c77c70!important}
-.row>*{overflow-wrap:anywhere}.preferences button{min-width:0}.sq.checked{background:#df6860}.sq.premove{background:#c77c70!important}nav button{min-width:0;overflow-wrap:anywhere}@media(max-width:360px){main{padding-left:8px;padding-right:8px}.panel{padding:11px}.row{gap:6px}nav{padding-left:2px;padding-right:2px}nav button{font-size:10px;padding:5px 1px}.preferences{gap:4px}}
-.board,.board .sq{touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}.board .pieces,.board .pieces *,.board .coord{pointer-events:none}#game:not([hidden]){animation:none}
-.board .piece.dragging{z-index:10!important;will-change:transform;filter:drop-shadow(0 5px 4px #0005)}.board .sq.drag-hover{box-shadow:inset 0 0 0 3px #ffffff99}.board .sq.drag-hover.target{box-shadow:inset 0 0 0 4px #f3da6e}
-/* Dedicated compositor layer: no per-frame layout, shadows, or grid updates. */
-#board .pieces{contain:layout paint;isolation:isolate}
-#board .piece{left:0;top:0;transition:none;backface-visibility:hidden}
-#board .piece svg{filter:none}
-#board .piece.dragging{filter:none;will-change:transform;z-index:12!important}
-#board .piece.moving{will-change:transform}
-#board .sq.drag-hover{box-shadow:inset 0 0 0 3px #ffffffaa}
-.preferences select{padding:7px;font-size:12px}.pref-row{display:flex;align-items:center;gap:10px;margin:4px 0;color:var(--text)}.pref-row input{width:auto;flex:none}.no-coords #board .coord,.no-hints #board .sq.target:after{display:none}.no-last #board .sq.last:not(.selected){background:var(--light)}.no-last #board .sq.dark.last:not(.selected){background:var(--dark)}.no-check #board .sq.checked:not(.selected){background:var(--light)}.no-check #board .sq.dark.checked:not(.selected){background:var(--dark)}.no-check #board .sq.checked.last:not(.selected){background:#bfca64}.no-material #material,.no-moves #movePanel{display:none}.contrast-board #board{--light:#f8f8f8;--dark:#4d6176}.focus-game #game .panel,.focus-game #material,.focus-game #negotiation,.focus-game #resign,.focus-game #claimDraw,.focus-game header,.focus-game .preferences,.focus-game nav{display:none!important}.focus-game main{padding-bottom:8px}.focus-game #game .board{max-width:min(100%,70vh);margin:auto}.clock.low{background:#8a2929;color:white}.historyrow{display:flex;gap:5px;align-items:stretch}.historyrow .historyitem{flex:1;margin:0;min-width:0;overflow-wrap:anywhere}.historyrow .fav{flex:0 0 44px;padding:6px}.historyrow .fav[aria-pressed="true"]{color:#e7b743}#connectionLabel{display:block;margin:6px 0}.focus-game #error{min-height:0}.no-last #board .sq.checked:not(.selected){background:#df6860}.no-check.no-last #board .sq.light.checked:not(.selected){background:var(--light)}.no-check.no-last #board .sq.dark.checked:not(.selected){background:var(--dark)}
-.admin-dialog{width:min(94vw,900px);max-height:90vh;overflow:auto}.admin-dialog .row{align-items:center}.admin-dialog .row>h2{flex:1}.admin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:6px;margin:10px 0}.admin-metrics div{background:var(--panel);padding:8px;border-radius:8px}.admin-metrics strong{display:block;font-size:20px}.admin-table{overflow:auto;max-height:45vh}.admin-table table{border-collapse:collapse;width:100%;font-size:12px}.admin-table td,.admin-table th{padding:6px;border-bottom:1px solid #7775;text-align:left;white-space:nowrap}.admin-table td{max-width:240px;overflow:hidden;text-overflow:ellipsis}.admin-table tr{cursor:pointer}.admin-table tr:hover{background:#7772}#adminStatus{overflow-wrap:anywhere}#adminSwitches{overflow-wrap:anywhere}
-/* NEX arena: compact chess-first layout, original assets and identity. */
-:root{--bg:#262421;--panel:#312e2b;--accent:#81b64c;--text:#f1f1ef;--muted:#b7b4af;--light:#eeeed2;--dark:#769656;--control:#45413d}
-body{font-family:system-ui,Arial,sans-serif}main{max-width:720px;padding:12px 14px calc(76px + env(safe-area-inset-bottom))}header{margin-bottom:12px;gap:9px}.logo{width:38px;height:38px;border-radius:7px;font-size:27px;background:#81b64c}header h1{font-size:23px;font-weight:850;letter-spacing:-.9px}header small{font-size:11px}header .pill{background:#3b3935;color:var(--muted);font-weight:600;border-radius:5px}.preferences{margin:0 0 8px;gap:4px}.preferences button,.preferences select{padding:6px 8px;border-radius:5px;font-size:11px}.panel{border-radius:8px;padding:14px;margin:9px 0;border:0}.hero{padding:20px;background:linear-gradient(110deg,#323c2a,#312e2b)}.hero h2{font-size:clamp(22px,4vw,34px);margin:8px 0}.hero:after{font-size:150px;right:12px;color:#81b64c}.modes{grid-template-columns:1fr;gap:7px}.modes button{display:grid;grid-template-columns:42px 1fr;grid-template-rows:auto auto;align-items:center;min-height:62px;text-align:left;padding:10px 14px;border-radius:6px;background:var(--control);border:0;border-bottom:3px solid #0003}.modes button:first-child{background:#81b64c;color:#17230f;border-bottom-color:#547c32}.modes button:first-child span{color:#263d17}.modes .symbol{grid-row:span 2;font-size:29px;margin:0}.modes strong{font-size:17px}.modes span{font-size:12px;margin:0}.home-links{margin-top:9px}.game-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:9px}.board-column,.game-side{min-width:0}.game-side{background:var(--panel);border-radius:7px;padding:10px}.game-side .panel{background:transparent;margin:0;padding:10px 0;border-bottom:1px solid #7773;border-radius:0}.game-header h3{margin-bottom:3px}.game-header .status{min-height:0;padding:5px 0;font-size:14px}.player{padding:7px 0}.player strong{font-size:15px}.clock{border-radius:5px;padding:6px 12px;font-size:25px;background:#3a3733}.clock.on{background:#e8e6df;color:#23221f}.clock.low{background:#902c28;color:#fff}.board{border-radius:3px}.moves{max-height:180px;gap:0;grid-template-columns:34px 1fr 1fr}.moves span{padding:6px 7px;border-bottom:1px solid #7772}.moves span:nth-child(6n+1),.moves span:nth-child(6n+2),.moves span:nth-child(6n+3){background:#7771}button:not(.sq){border-radius:6px}select,input{border-radius:5px}nav{background:#21201e;padding:5px 3px calc(5px + env(safe-area-inset-bottom));box-shadow:none}nav button:not(.sq){border-radius:5px;min-width:0;padding:6px 2px}nav button.active{background:#36332e;color:#a5d076}nav b{font-size:21px}.light-theme{--control:#e3e3dd;--bg:#eae8e2;--panel:#fff;--text:#252522;--muted:#57554f}.light-theme .hero{background:#dbe6ce}.light-theme .modes button:first-child{background:#81b64c}.light-theme .clock.on{background:#dce5d1}.light-theme nav button.active{background:#dce5d1;color:#34541f}.focus-game .game-side{display:none}.focus-game .game-layout{display:block}.focus-game #game .board{max-width:min(100%,70vh)}
-@media(min-width:800px){main{max-width:1380px;padding:22px 24px 24px 170px}nav{width:150px;padding:20px 8px;align-items:stretch;gap:4px}nav button:not(.sq){display:flex;align-items:center;text-align:left;gap:10px;min-height:46px;padding:9px;font-size:15px}nav b{width:26px;text-align:center}.home-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;align-items:start}.home-grid .hero{min-height:215px}.home-links{grid-column:1/-1;margin:0}.game-layout{grid-template-columns:minmax(0,1fr) minmax(220px,320px);gap:16px;align-items:start}#game .board,#game .player{max-width:680px;margin:auto}.game-side{margin-top:8px;min-height:350px;padding:14px}.moves{max-height:350px}}
-@media(max-width:799px){.game-side{padding:9px 12px}.preferences{flex-wrap:wrap}.home-grid{display:block}}
-</style></head>
-<body data-bot="{{ bot_username }}">
-<main>
-<header><div class="logo" aria-hidden="true">♞</div><div><h1>NEX Chess</h1><small>NEXUS · шахматная арена</small></div><span style="margin-left:auto" class="pill">2.3.1</span></header>
-<div class="preferences"><select id="languageSelect" aria-label="Language" style="width:auto"><option value="ru">Русский</option><option value="en">English</option><option value="uz">O‘zbekcha</option></select><button id="adminOpen" hidden>Админ-панель</button><button id="settingsOpen">Настройки интерфейса</button><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button><button id="fullScreen">На весь экран</button></div><div id="error" class="err" role="alert"></div>
-<section id="home">
-<div class="home-grid"><div class="panel hero"><small id="welcome">Добро пожаловать</small><h2>Твой следующий ход.</h2><p class="muted">Играй, тренируйся и побеждай.</p></div>
-<div class="play-config"><div class="panel"><h3>Настройки партии</h3><div class="row"><div><label for="time">Контроль времени</label><select id="time"><option value="60">Bullet · 1 мин</option><option value="180">Blitz · 3 мин</option><option value="300" selected>Blitz · 5 мин</option><option value="600">Rapid · 10 мин</option><option value="900">Rapid · 15 мин</option><option value="1800">Classical · 30 мин</option><option value="0">Без времени</option></select></div><div><label for="level">Уровень ИИ</label><select id="level"><option value="1">1 · Новичок</option><option value="3" selected>2 · Любитель</option><option value="5">3 · Средний</option><option value="8">4 · Опытный</option><option value="12">5 · Эксперт</option><option value="18">6 · Мастер</option><option value="19">7 · Кошмар</option><option value="20">8 · Непредсказуемый</option><option value="21">9 · Невозможный</option></select></div></div></div>
-<div class="panel"><div class="row"><div><label for="increment">Добавление секунд</label><select id="increment"><option value="0">+0</option><option value="1">+1</option><option value="2">+2</option><option value="3">+3</option><option value="5">+5</option><option value="10">+10</option></select></div><div><label for="customTime">Свой контроль, минуты</label><input id="customTime" type="number" min="1" max="180" placeholder="По выбору выше"></div></div><label><input id="rated" type="checkbox" style="width:auto"> Рейтинговый онлайн (Telegram)</label></div><div class="modes"><button data-mode="match"><span class="symbol">⚡</span><strong>Онлайн</strong><span>Поиск соперника</span></button><button data-mode="friend"><span class="symbol">♟</span><strong>С другом</strong><span>Закрытая комната</span></button><button data-mode="bot"><span class="symbol">♞</span><strong>Компьютер</strong><span>Stockfish</span></button><button data-mode="local"><span class="symbol">♜</span><strong>На двоих</strong><span>Один телефон</span></button></div>
-</div><div class="home-links"><div class="row"><button id="openLearn">♟ Задачи</button><button id="openProfile">👤 Профиль</button></div><div class="panel"><label for="joinCode">Войти по коду комнаты</label><div class="stack"><input id="joinCode" placeholder="Код или ссылка" autocomplete="off"><button id="join">Присоединиться</button></div></div>
-</div></div></section>
-<section id="game" hidden>
-<div class="row"><button id="leave">← Главная</button><button id="flip">↻ Доска</button><button id="focusGame">Режим фокуса</button></div><small id="connectionLabel" role="status"></small>
-<div class="game-layout"><div class="board-column"><div class="player"><strong id="topName"></strong><span class="clock" id="topClock">--:--</span></div>
-<div class="board" id="board" aria-label="Шахматная доска"></div>
-<div class="player"><strong id="bottomName"></strong><span class="clock" id="bottomClock">--:--</span></div>
-<div id="material" class="material"></div></div><div class="game-side"><div class="panel game-header"><h3>NEX Chess</h3><small id="botGoal" class="muted" hidden></small><div id="status" class="status" aria-live="polite"></div></div><div id="autoControls" class="panel" hidden><strong>Автоигра · Bot vs Bot</strong><div class="row"><button id="autoPause">Продолжить</button></div></div>
-<div id="invitePanel" class="panel" hidden><h3>Ожидание соперника</h3><p class="muted">Отправь другу код или приглашение.</p><input id="roomCode" readonly><div class="row" style="margin-top:8px"><button id="copy">Копировать</button><button class="primary" id="share">Поделиться</button></div></div>
-<div class="panel" id="movePanel"><h3>Ходы</h3><div id="moves" class="moves"></div></div><div id="watchConsent" class="panel" hidden><label><input type="checkbox" id="allowWatch" style="width:auto"> Разрешить зрителей в этой партии</label><small id="watchInfo"></small></div><div id="reviewControls" class="stack" hidden><button id="reviewGame">Обзор партии / PGN</button></div><div id="negotiation" class="panel stack" hidden></div><button id="claimDraw" hidden style="width:100%">½ Требовать ничью по правилам</button><button id="resign" style="width:100%">Сдаться / завершить</button></div></div>
-</section>
-<section id="history" hidden><h2>История партий</h2><div class="panel stack"><input id="historySearch" placeholder="Поиск по игроку"><div class="row"><select id="historyMode"><option value="">Все режимы</option><option value="match">Онлайн</option><option value="friend">С другом</option><option value="bot">Компьютер</option><option value="local">На двоих</option></select><select id="historyResult"><option value="">Все результаты</option><option value="done">Завершённые</option><option value="active">Активные</option><option value="1-0">Белые победили</option><option value="0-1">Чёрные победили</option><option value="1/2-1/2">Ничья</option><option value="aborted">Отменённые</option></select></div><label><input id="historyFavorites" type="checkbox" style="width:auto"> Избранное</label></div><div id="historyList" class="stack"></div></section>
-<section id="profile" hidden><h2>Профиль</h2><div id="profileBody"></div><div class="panel"><h3>Лиги NEX Chess</h3><div id="leagueBody"></div></div><div class="panel"><h3>Рейтинг Elo</h3><div id="ratingBody"></div><label for="ratingCat">Таблица лидеров</label><select id="ratingCat"><option>bullet</option><option selected>blitz</option><option>rapid</option><option>classical</option></select><label><input id="friendsOnly" type="checkbox" style="width:auto"> Только друзья</label><div id="leaderBody" class="rankings"></div></div><div class="panel"><h3>Друзья</h3><label for="friendCode">Код друга</label><div class="stack"><input id="friendCode" placeholder="Введи приватный код" autocomplete="off"><button id="addFriend">Отправить заявку</button></div><div id="friendList"></div></div></section>
-<section id="learn" hidden><h2>Задачи</h2><button id="puzzleMode">Задачи</button><div class="panel"><h3>Испытания</h3><div class="row"><button id="rush3">Rush · 3 мин</button><button id="rush5">Rush · 5 мин</button><button id="survival">Survival</button></div><p id="runRecords" class="muted"></p><div id="runStatus" hidden><strong id="runScore"></strong><p id="runFeedback" role="status"></p><button id="endRun">Завершить испытание</button></div></div><div id="lessonList"></div><div id="lessonArea" class="panel" hidden><h3 id="lessonTitle"></h3><p id="lessonDescription" class="muted"></p><p id="lessonTask"></p><div class="board lessonboard" id="lessonBoard" aria-label="Шахматная доска"></div><p id="lessonMessage" role="status"></p><button id="lessonHint" style="width:100%">Подсказка</button><button id="lessonBack" style="width:100%">К списку задач</button></div></section><section id="watch" hidden><h2>Трансляции</h2><button id="refreshWatch">Обновить список</button><div id="watchList"></div><div id="watchArea" class="panel" hidden><h3 id="watchNames"></h3><div id="watchBoard" class="board reviewboard"></div><p id="watchClocks"></p><button id="closeWatch">К списку партий</button></div></section><dialog id="reviewDialog"><h3>Обзор партии</h3><div id="reviewBoard" class="board reviewboard"></div><div id="reviewLabel"></div><div class="row"><button id="reviewPrev">←</button><button id="reviewNext">→</button><button id="reviewAuto">Воспроизвести</button></div><div class="panel"><h3>Анализ Stockfish</h3><div id="analysisStatus" class="muted">Выбери ход для анализа.</div><button id="analyzeMove" style="width:100%">Анализировать ход</button><div id="analysisChart"></div><button id="retryError" hidden>Исправить ошибку</button><div id="retryArea" hidden><div id="retryBoard" class="board reviewboard"></div><p id="retryMessage" role="status"></p><button id="closeRetry">Вернуться к анализу</button></div></div><textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea><button id="copyPgn">Копировать PGN</button><button id="downloadPgn">Скачать PGN</button><button id="copyFen">Копировать FEN</button><button id="closeReview">Закрыть</button></dialog><dialog id="settingsDialog"><h3>Настройки интерфейса</h3><div id="settingsOptions" class="stack"></div><label for="animationSpeed">Скорость анимации</label><select id="animationSpeed"><option value="fast">Быстрая</option><option value="normal">Обычная</option><option value="smooth">Плавная</option></select><button id="settingsClose" style="width:100%;margin-top:12px">Закрыть</button></dialog><dialog id="adminDialog" class="admin-dialog"><div class="row"><h2>NEX Control Center</h2><button id="adminClose">Закрыть</button></div><p id="adminStatus" role="status"></p><button id="adminRefresh">Обновить</button><div id="adminMetrics" class="admin-metrics"></div><div class="panel stack"><h3>Автоигра</h3><small>Bot vs Bot · Private · Unrated</small><label for="autoLevel">Уровень ИИ</label><select id="autoLevel"><option value="1">1</option><option value="3" selected>2</option><option value="5">3</option><option value="8">4</option><option value="12">5</option><option value="18">6</option><option value="19">7</option><option value="20">8</option><option value="21">9</option></select><button id="autoStart" class="primary">Начать автоигру</button></div><div class="panel stack"><h3>Отчёты</h3><select id="adminReport"></select><input id="adminSearch" placeholder="Поиск"><div class="row"><button id="adminLoad">Открыть</button><button id="adminExport">CSV (до 1000 строк)</button></div><div class="row"><button id="adminPrev">←</button><span id="adminPage"></span><button id="adminNext">→</button></div><div id="adminTable" class="admin-table"></div></div><div class="panel stack"><h3>Управление</h3><select id="adminAction"></select><input id="adminTarget" placeholder="ID / ключ"><input id="adminReason" maxlength="300" placeholder="Причина действия"><button id="adminExecute">Выполнить с подтверждением</button><p id="adminSwitches"></p></div></dialog></main>
-<nav><button data-tab="home" class="active"><b>⌂</b>Главная</button><button data-tab="game"><b>♞</b>Партия</button><button data-tab="history"><b>☷</b>История</button><button data-tab="profile"><b>♙</b>Профиль</button><button data-tab="learn"><b>♧</b>Задачи</button><button data-tab="watch"><b>◉</b>Смотреть</button></nav>
-<dialog id="promote"><h3>Превращение пешки</h3><div class="promotion" id="promotionOptions"></div><button id="cancelPromotion" style="margin-top:12px;width:100%">Отмена</button></dialog>
-<script>
-const LEX={"NEXUS · шахматная арена":["NEXUS · chess arena","NEXUS · shaxmat maydoni"],"Тема":["Theme","Mavzu"],"Звук":["Sound","Ovoz"],"Анимация":["Animation","Animatsiya"],"Доска":["Board","Taxta"],"На весь экран":["Full screen","To‘liq ekran"],"Добро пожаловать":["Welcome","Xush kelibsiz"],"Твой следующий ход.":["Your next move.","Keyingi yurishingiz."],"Играй, тренируйся и побеждай.":["Play, train and win.","O‘ynang, mashq qiling va yuting."],"Настройки партии":["Game settings","O‘yin sozlamalari"],"Контроль времени":["Time control","Vaqt nazorati"],"Bullet · 1 мин":["Bullet · 1 min","Bullet · 1 daq"],"Blitz · 3 мин":["Blitz · 3 min","Blitz · 3 daq"],"Blitz · 5 мин":["Blitz · 5 min","Blitz · 5 daq"],"Rapid · 10 мин":["Rapid · 10 min","Rapid · 10 daq"],"Rapid · 15 мин":["Rapid · 15 min","Rapid · 15 daq"],"Classical · 30 мин":["Classical · 30 min","Klassik · 30 daq"],"Без времени":["Untimed","Vaqt cheklovisiz"],"Уровень ИИ":["Bot level","Bot darajasi"],"Новичок":["Beginner","Boshlovchi"],"Любитель":["Amateur","Havaskor"],"Средний":["Intermediate","O‘rta"],"Опытный":["Experienced","Tajribali"],"Эксперт":["Expert","Ekspert"],"Мастер":["Master","Usta"],"Кошмар":["Nightmare","Dahshat"],"Непредсказуемый":["Unpredictable","Oldindan aytib bo‘lmas"],"Невозможный":["Impossible","Imkonsiz"],"Добавление секунд":["Increment","Qo‘shimcha soniya"],"Свой контроль, минуты":["Custom time, minutes","Maxsus vaqt, daqiqa"],"По выбору выше":["Use the choice above","Yuqoridagi tanlov"],"Рейтинговый онлайн (Telegram)":["Rated online (Telegram)","Reytingli onlayn (Telegram)"],"Онлайн":["Online","Onlayn"],"Поиск соперника":["Find an opponent","Raqib qidirish"],"С другом":["With a friend","Do‘st bilan"],"Закрытая комната":["Private room","Yopiq xona"],"Компьютер":["Computer","Kompyuter"],"На двоих":["Two players","Ikki o‘yinchi"],"Один телефон":["One device","Bitta qurilma"],"🎓 Обучение":["🎓 Learn","🎓 O‘rganish"],"👤 Профиль":["👤 Profile","👤 Profil"],"Войти по коду комнаты":["Join with room code","Xona kodi bilan kirish"],"Код или ссылка":["Code or link","Kod yoki havola"],"Присоединиться":["Join","Qo‘shilish"],"← Главная":["← Home","← Bosh sahifa"],"↻ Доска":["↻ Flip board","↻ Taxtani aylantirish"],"Шахматная доска":["Chessboard","Shaxmat taxtasi"],"Ожидание соперника":["Waiting for opponent","Raqib kutilmoqda"],"Отправь другу код или приглашение.":["Send a code or invitation to a friend.","Do‘stingizga kod yoki taklif yuboring."],"Копировать":["Copy","Nusxalash"],"Поделиться":["Share","Ulashish"],"Ходы":["Moves","Yurishlar"],"Разрешить зрителей в этой партии":["Allow spectators in this game","Bu o‘yinda tomoshabinlarga ruxsat"],"Обзор партии / PGN":["Game review / PGN","O‘yin tahlili / PGN"],"½ Требовать ничью по правилам":["½ Claim a draw","½ Durang talab qilish"],"Сдаться / завершить":["Resign / finish","Taslim bo‘lish / tugatish"],"История партий":["Game history","O‘yinlar tarixi"],"Профиль":["Profile","Profil"],"Лиги NEX Chess":["NEX Chess leagues","NEX Chess ligalari"],"Рейтинг Elo":["Elo rating","Elo reytingi"],"Таблица лидеров":["Leaderboard","Yetakchilar jadvali"],"Только друзья":["Friends only","Faqat do‘stlar"],"Друзья":["Friends","Do‘stlar"],"Код друга":["Friend code","Do‘st kodi"],"Введи приватный код":["Enter a private code","Maxfiy kodni kiriting"],"Отправить заявку":["Send request","So‘rov yuborish"],"Школа шахмат":["Chess school","Shaxmat maktabi"],"Уроки":["Lessons","Darslar"],"Задачи":["Puzzles","Masalalar"],"Испытания":["Challenges","Sinovlar"],"Rush · 3 мин":["Rush · 3 min","Rush · 3 daq"],"Rush · 5 мин":["Rush · 5 min","Rush · 5 daq"],"Завершить испытание":["End challenge","Sinovni tugatish"],"Доска урока":["Lesson board","Dars taxtasi"],"К списку уроков":["Back to lessons","Darslar ro‘yxatiga"],"Трансляции":["Watch games","Translyatsiyalar"],"Обновить список":["Refresh list","Ro‘yxatni yangilash"],"К списку партий":["Back to games","O‘yinlar ro‘yxatiga"],"Обзор партии":["Game review","O‘yin tahlili"],"Анализ Stockfish":["Stockfish analysis","Stockfish tahlili"],"Выбери ход для анализа.":["Choose a move to analyze.","Tahlil uchun yurishni tanlang."],"Анализировать ход":["Analyze move","Yurishni tahlil qilish"],"Исправить ошибку":["Retry mistake","Xatoni tuzatish"],"Вернуться к анализу":["Back to analysis","Tahlilga qaytish"],"Копировать PGN":["Copy PGN","PGN nusxalash"],"Закрыть":["Close","Yopish"],"Главная":["Home","Bosh sahifa"],"Партия":["Game","O‘yin"],"История":["History","Tarix"],"Смотреть":["Watch","Tomosha"],"Превращение пешки":["Pawn promotion","Piyodani aylantirish"],"Отмена":["Cancel","Bekor qilish"],"пешка":["pawn","piyoda"],"конь":["knight","ot"],"слон":["bishop","fil"],"ладья":["rook","rux"],"ферзь":["queen","farzin"],"король":["king","shoh"],"Сервер не ответил. Повтори попытку.":["Server did not respond. Try again.","Server javob bermadi. Qayta urinib ko‘ring."],"Нет соединения с сервером.":["No server connection.","Server bilan aloqa yo‘q."],"Ошибка сервера (":["Server error (","Server xatosi ("],"Ошибка ":["Error ","Xato "],"белый":["white","oq"],"чёрный":["black","qora"],", можно взять":[", capture available",", olish mumkin"],", доступный ход":[", legal move",", mumkin bo‘lgan yurish"],"Ожидание":["Waiting","Kutilmoqda"],"Компьютер думает…":["Computer is thinking…","Kompyuter o‘ylamoqda…"],"Ход отправляется…":["Sending move…","Yurish yuborilmoqda…"],"Белые победили":["White wins","Oqlar yutdi"],"Чёрные победили":["Black wins","Qoralar yutdi"],"Ничья":["Draw","Durang"],"Поиск отменён":["Search canceled","Qidiruv bekor qilindi"],"Ожидаем соперника…":["Waiting for opponent…","Raqib kutilmoqda…"],"Ход белых":["White to move","Oqlar yuradi"],"Ход чёрных":["Black to move","Qoralar yuradi"]," · Шах":[" · Check"," · Kish"]," · Твой ход":[" · Your move"," · Navbat sizniki"],"Отменить поиск":["Cancel search","Qidiruvni bekor qilish"],"Укажи время от 1 до 180 минут.":["Enter a time from 1 to 180 minutes.","1 dan 180 daqiqagacha vaqt kiriting."],"Ссылка скопирована":["Link copied","Havola nusxalandi"],"Скопируй код вручную":["Copy the code manually","Kodni qo‘lda nusxalang"],"Сыграем в NEX Chess?":["Play NEX Chess with me?","NEX Chess o‘ynaymizmi?"],"Отменить поиск?":["Cancel search?","Qidiruv bekor qilinsinmi?"],"Завершить эту партию?":["End this game?","O‘yin tugatilsinmi?"],"Пока нет партий":["No games yet","Hozircha o‘yinlar yo‘q"],"В процессе":["In progress","Davom etmoqda"]," полуходов":[" half-moves"," yarim yurish"],"Открыть реванш":["Open rematch","Qayta o‘yinni ochish"],"Соперник предлагает реванш":["Opponent offers a rematch","Raqib qayta o‘yinni taklif qildi"],"Принять":["Accept","Qabul qilish"],"Отказаться":["Decline","Rad etish"],"Реванш предложен":["Rematch offered","Qayta o‘yin taklif qilindi"],"Отменить":["Cancel","Bekor qilish"],"↻ Реванш":["↻ Rematch","↻ Qayta o‘yin"],"Соперник предлагает ничью":["Opponent offers a draw","Raqib durang taklif qildi"],"Принять ничью":["Accept draw","Durangni qabul qilish"],"Отклонить":["Decline","Rad etish"],"Ожидаем ответа на ничью":["Waiting for draw response","Durang javobi kutilmoqda"],"½ Предложить ничью":["½ Offer draw","½ Durang taklif qilish"]," пройденных уроков · ":[" lessons completed · "," dars bajarildi · "]," друзей":[" friends"," do‘st"],"Партии":["Games","O‘yinlar"],"Победы":["Wins","G‘alabalar"],"Ничьи":["Draws","Duranglar"],"Поражения":["Losses","Mag‘lubiyatlar"],"Приватный код для друзей":["Private friend code","Do‘stlar uchun maxfiy kod"],"Твой код друга":["Your friend code","Do‘st kodingiz"],"Копировать код":["Copy code","Kodni nusxalash"],"Медали · ":["Medals · ","Medallar · "],"Пока нет друзей":["No friends yet","Hozircha do‘stlar yo‘q"],"Друг":["Friend","Do‘st"],"Входящая заявка":["Incoming request","Kiruvchi so‘rov"],"Ожидает ответа":["Pending","Javob kutilmoqda"],"Мой профиль":["My profile","Mening profilim"],"Удалить":["Remove","O‘chirish"],"Отклонить / отменить":["Decline / cancel","Rad etish / bekor qilish"],"Звук: ":["Sound: ","Ovoz: "],"вкл":["on","yoqilgan"],"выкл":["off","o‘chirilgan"],"Анимация: ":["Animation: ","Animatsiya: "],"Полноэкранный режим недоступен":["Full screen unavailable","To‘liq ekran mavjud emas"],"Материал: ":["Material: ","Material: "],"равно":["equal","teng"],"белые +":["White +","Oqlar +"],"чёрные +":["Black +","Qoralar +"],"Тренировка":["Practice","Mashq"]," · Взято белыми: ":[" · White captured: "," · Oqlar olgan: "]," · Взято чёрными: ":[" · Black captured: "," · Qoralar olgan: "],"Трансляция открыта":["Broadcast open","Translyatsiya ochiq"],"Оба игрока должны согласиться":["Both players must consent","Ikkala o‘yinchi roziligi kerak"],"Пока нет рейтинговых партий":["No rated games yet","Hozircha reytingli o‘yin yo‘q"],"Задача дня":["Daily puzzle","Kun masalasi"]," · лучший: ":[" · best: "," · eng yaxshi: "]," · оценка белых ":[" · White evaluation "," · oqlar bahosi "]," · точность хода ":[" · move accuracy "," · yurish aniqligi "],"% · глубина ":["% · depth ","% · chuqurlik "],"Выбери ход.":["Choose a move.","Yurishni tanlang."],"Оценка ещё не рассчитана.":["Evaluation not calculated yet.","Baho hali hisoblanmagan."],"Приблизительная точность проанализированных ходов: ":["Approximate accuracy of analyzed moves: ","Tahlil qilingan yurishlar taxminiy aniqligi: "]," мин":[" min"," daq"],"Испытание завершено · ":["Challenge completed · ","Sinov tugadi · "]," решено":[" solved"," yechildi"],"Решено: ":["Solved: ","Yechildi: "]," · Ошибки: ":[" · Mistakes: "," · Xatolar: "],"Верно!":["Correct!","To‘g‘ri!"],"Ошибка. Следующая задача.":["Wrong. Next puzzle.","Xato. Keyingi masala."],"Лиги доступны подтверждённым аккаунтам Telegram.":["Leagues require verified Telegram accounts.","Ligalar tasdiqlangan Telegram hisoblari uchun."]," лига":[" league"," liga"],"Очки: ":["Points: ","Ochko: "]," · Высшая лига":[" · Top league"," · Oliy liga"]," · Место ":[" · Rank "," · O‘rin "],"Новая неделя: ":["New week: ","Yangi hafta: "]," (UTC). Победа +3, ничья +1. Для повышения набери цель за неделю.":[" (UTC). Win +3, draw +1. Reach the weekly target to advance."," (UTC). G‘alaba +3, durang +1. Ko‘tarilish uchun haftalik maqsadga yeting."]," (ты)":[" (you)"," (siz)"],"Пока никто не набрал очков.":["No points scored yet.","Hali hech kim ochko olmadi."],"Сейчас нет открытых партий.":["No public games right now.","Hozir ochiq o‘yinlar yo‘q."]," ходов":[" moves"," yurish"],"Ход: ":["Turn: ","Navbat: "],"белые":["White","Oqlar"],"чёрные":["Black","Qoralar"],"Найди лучший ход вместо ошибки.":["Find the best move instead of the mistake.","Xato o‘rniga eng yaxshi yurishni toping."],"Выбери фигуру и ход.":["Choose a piece and move.","Donani va yurishni tanlang."],"Выбери превращение:":["Choose promotion:","Aylantirishni tanlang:"],"Привет, ":["Hello, ","Salom, "],"Некорректные данные":["Invalid data","Noto‘g‘ri ma’lumot"],"BOT_TOKEN не настроен":["BOT_TOKEN is not configured","BOT_TOKEN sozlanmagan"],"Игрок":["Player","O‘yinchi"],"Telegram: проверка подписи не пройдена":["Telegram signature verification failed","Telegram imzosi tasdiqlanmadi"],"Гость":["Guest","Mehmon"],"Сначала войдите":["Sign in first","Avval tizimga kiring"],"Неизвестный режим":["Unknown mode","Noma’lum rejim"],"Неверные настройки":["Invalid settings","Noto‘g‘ri sozlamalar"],"Рейтинг доступен подтверждённым аккаунтам Telegram с часами":["Rated games require verified Telegram accounts and clocks","Reytingli o‘yin uchun tasdiqlangan Telegram hisobi va vaqt kerak"],"Чёрные":["Black","Qoralar"],"Неверный код комнаты":["Invalid room code","Noto‘g‘ri xona kodi"],"Комната не найдена":["Room not found","Xona topilmadi"],"Комната уже занята или рейтинговая":["Room is full or rated","Xona band yoki reytingli"],"Нет доступа":["Access denied","Kirish taqiqlangan"],"Партия не активна":["Game is not active","O‘yin faol emas"],"Позиция изменилась":["Position changed","Pozitsiya o‘zgardi"],"Не ваш ход":["Not your turn","Sizning navbatingiz emas"],"Некорректный ход":["Invalid move format","Noto‘g‘ri yurish formati"],"Недопустимый ход":["Illegal move","Mumkin bo‘lmagan yurish"],"Stockfish недоступен":["Stockfish unavailable","Stockfish mavjud emas"],"Нет основания требовать ничью":["No valid draw claim","Durang talabiga asos yo‘q"],"Друг не найден":["Friend not found","Do‘st topilmadi"],"Неверный код друга":["Invalid friend code","Noto‘g‘ri do‘st kodi"],"Игрок не найден":["Player not found","O‘yinchi topilmadi"],"Заявка или дружба уже существует":["Request or friendship already exists","So‘rov yoki do‘stlik mavjud"],"Заявка не найдена":["Request not found","So‘rov topilmadi"],"Недопустимое действие":["Invalid action","Mumkin bo‘lmagan amal"],"Ничья по соглашению доступна в активной онлайн-партии":["Draw agreement is available in an active online game","Durang kelishuvi faol onlayn o‘yinda mavjud"],"Предложение изменилось":["Offer changed","Taklif o‘zgardi"],"Сначала завершите партию":["Finish the game first","Avval o‘yinni tugating"],"Пешка":["Pawn","Piyoda"],"Пешка движется прямо, а берёт по диагонали. С начальной клетки можно пройти две.":["A pawn moves forward and captures diagonally. It can move two squares from its starting square.","Piyoda to‘g‘ri yuradi, diagonal bo‘ylab oladi. Boshlang‘ich katakdan ikki katak yurishi mumkin."],"Передвинь пешку e2 на e4.":["Move the pawn from e2 to e4.","Piyodani e2 dan e4 ga yuring."],"Конь":["Knight","Ot"],"Конь ходит буквой Г и может перепрыгивать фигуры.":["A knight moves in an L shape and can jump over pieces.","Ot L shaklida yuradi va donalar ustidan sakray oladi."],"Выведи коня g1 на f3.":["Develop the knight from g1 to f3.","Otni g1 dan f3 ga yuring."],"Слон":["Bishop","Fil"],"Слон движется по диагоналям.":["A bishop moves diagonally.","Fil diagonal bo‘ylab yuradi."],"Передвинь слона c1 на g5.":["Move the bishop from c1 to g5.","Filni c1 dan g5 ga yuring."],"Ладья":["Rook","Rux"],"Ладья движется по горизонтали и вертикали.":["A rook moves horizontally and vertically.","Rux gorizontal va vertikal yuradi."],"Передвинь ладью a1 на a7.":["Move the rook from a1 to a7.","Ruxni a1 dan a7 ga yuring."],"Ферзь":["Queen","Farzin"],"Ферзь сочетает ходы ладьи и слона.":["The queen combines rook and bishop moves.","Farzin rux va fil yurishlarini birlashtiradi."],"Передвинь ферзя d1 на h5.":["Move the queen from d1 to h5.","Farzinni d1 dan h5 ga yuring."],"Король":["King","Shoh"],"Король ходит на одну клетку и не может идти под шах.":["The king moves one square and cannot move into check.","Shoh bir katak yuradi va kish ostiga bora olmaydi."],"Передвинь короля e1 на e2.":["Move the king from e1 to e2.","Shohni e1 dan e2 ga yuring."],"Взятие":["Capture","Olish"],"Пешка может взять чужую фигуру на соседней диагональной клетке.":["A pawn captures an enemy piece on an adjacent diagonal square.","Piyoda qo‘shni diagonal katakdagi raqib donasini oladi."],"Возьми чёрную пешку d5.":["Capture the black pawn on d5.","d5 dagi qora piyodani oling."],"Рокировка":["Castling","Rokirovka"],"При короткой рокировке король переходит на g1, ладья — на f1.":["During kingside castling, the king moves to g1 and the rook to f1.","Qisqa rokirovkada shoh g1 ga, rux f1 ga o‘tadi."],"Сделай короткую рокировку.":["Castle kingside.","Qisqa rokirovka qiling."],"Мат":["Checkmate","Mot"],"Мат — шах, от которого нет законного спасения.":["Checkmate is a check with no legal escape.","Mot — qutulib bo‘lmaydigan kish."],"Поставь мат ходом ферзя на g7.":["Checkmate by moving the queen to g7.","Farzinni g7 ga yurib mot qiling."],"Урок не найден":["Lesson not found","Dars topilmadi"],"Ход допустим, но попробуй выполнить задание.":["Legal move, but try to complete the task.","Yurish mumkin, ammo vazifani bajaring."],"Отлично! Урок пройден.":["Great! Lesson completed.","Ajoyib! Dars bajarildi."],"Заверши партий":["Complete games","O‘yinlarni yakunlang"],"Побед":["Wins","G‘alabalar"],"Ничьих":["Draws","Duranglar"],"Друзей":["Friends","Do‘stlar"],"Уроков":["Lessons","Darslar"],"Задач":["Puzzles","Masalalar"],"Рейтинг":["Rating","Reyting"],"Первый ход":["First move","Birinchi yurish"],"Первая победа":["First win","Birinchi g‘alaba"],"Победитель":["Winner","G‘olib"],"Мастер побед":["Winning master","G‘alaba ustasi"],"Марафонец":["Marathoner","Marafonchi"],"Командный игрок":["Team player","Jamoa o‘yinchisi"],"Ученик":["Student","O‘quvchi"],"Шах и мат":["Checkmate","Kish va mot"],"Мат в один · ":["Mate in one · ","Bir yurishda mot · "],"Найди единственный ход, ставящий мат.":["Find the only checkmating move.","Mot qiladigan yagona yurishni toping."],"Белые начинают и ставят мат.":["White to move and mate.","Oqlar yuradi va mot qiladi."],"Задача не найдена":["Puzzle not found","Masala topilmadi"],"Попробуй другой ход.":["Try another move.","Boshqa yurishni sinang."],"Мат! Задача решена.":["Checkmate! Puzzle solved.","Mot! Masala yechildi."],"Завершённая партия не найдена":["Finished game not found","Tugagan o‘yin topilmadi"],"Старт":["Start","Boshlanish"],"Деревянная":["Wood","Yog‘och"],"Каменная":["Stone","Tosh"],"Бронзовая":["Bronze","Bronza"],"Серебряная":["Silver","Kumush"],"Кристальная":["Crystal","Kristall"],"Элитная":["Elite","Elita"],"Чемпионская":["Champion","Chempion"],"Легендарная":["Legend","Afsona"],"Задача ":["Puzzle ","Masala "],"Найди мат в один ход.":["Find mate in one.","Bir yurishda mot toping."],"Задачи недоступны":["Puzzles unavailable","Masalalar mavjud emas"],"Попытка не найдена":["Attempt not found","Urinish topilmadi"],"Задача уже изменилась":["Puzzle has changed","Masala o‘zgardi"],"Трансляция недоступна":["Broadcast unavailable","Translyatsiya mavjud emas"],"Неверная настройка":["Invalid setting","Noto‘g‘ri sozlama"],"Настройка недоступна":["Setting unavailable","Sozlama mavjud emas"],"Заверши активную рейтинговую партию":["Finish the active rated game","Faol reytingli o‘yinni tugating"],"Неверный номер хода":["Invalid move number","Noto‘g‘ri yurish raqami"],"Лимит анализа: 20 новых ходов в минуту":["Analysis limit: 20 new moves per minute","Tahlil chegarasi: daqiqasiga 20 yangi yurish"],"Движок занят, повтори запрос":["Engine busy, try again","Dvigatel band, qayta urinib ko‘ring"],"Анализ временно недоступен":["Analysis temporarily unavailable","Tahlil vaqtincha mavjud emas"],"Партия не найдена":["Game not found","O‘yin topilmadi"],"Неверный ход":["Invalid move","Noto‘g‘ri yurish"],"Сначала проанализируй ошибку":["Analyze the mistake first","Avval xatoni tahlil qiling"],"Отлично! Это лучший ход по сохранённому анализу.":["Great! This is the best move in the saved analysis.","Ajoyib! Saqlangan tahlilda bu eng yaxshi yurish."],"Это допустимый ход, но не найденный движком лучший. Попробуй ещё.":["Legal move, but not the engine's best. Try again.","Yurish mumkin, ammo dvigatelning eng yaxshisi emas. Yana urinib ko‘ring."],"Настройки интерфейса":["Interface settings","Interfeys sozlamalari"],"Координаты":["Coordinates","Koordinatalar"],"Подсказки ходов":["Legal move hints","Yurish ko‘rsatmalari"],"Последний ход":["Last move","Oxirgi yurish"],"Подсветка шаха":["Check highlight","Kishni ajratish"],"Взятые фигуры и материал":["Captured pieces and material","Olingan donalar va material"],"Список ходов":["Move list","Yurishlar ro‘yxati"],"Вибрация":["Haptics","Tebranish"],"Скорость анимации":["Animation speed","Animatsiya tezligi"],"Быстрая":["Fast","Tez"],"Обычная":["Normal","Oddiy"],"Плавная":["Smooth","Ravon"],"Контрастная доска":["High contrast board","Yuqori kontrastli taxta"],"Режим фокуса":["Focus mode","Diqqat rejimi"],"Мало времени":["Low time","Vaqt kam"],"Предупреждение о времени":["Low-time warning","Vaqt ogohlantirishi"],"Соединение":["Connection","Aloqa"],"Онлайн · WebSocket":["Online · WebSocket","Onlayn · WebSocket"],"Резервное соединение":["Fallback connection","Zaxira aloqa"],"Нет сети":["Offline","Tarmoq yo‘q"],"Поиск по игроку":["Search player","O‘yinchi qidirish"],"Все режимы":["All modes","Barcha rejimlar"],"Все результаты":["All results","Barcha natijalar"],"Завершённые":["Completed","Tugagan"],"Активные":["Active","Faol"],"Отменённые":["Canceled","Bekor qilingan"],"Избранное":["Favorites","Saralangan"],"Добавить в избранное":["Add to favorites","Saralanganlarga qo‘shish"],"Убрать из избранного":["Remove from favorites","Saralanganlardan olib tashlash"],"Нет подходящих партий":["No matching games","Mos o‘yinlar yo‘q"],"Скачать PGN":["Download PGN","PGN yuklab olish"],"Копировать FEN":["Copy FEN","FEN nusxalash"],"FEN скопирован":["FEN copied","FEN nusxalandi"],"Воспроизвести":["Play replay","Qayta ijro etish"],"Пауза":["Pause","Pauza"],"Подсказка":["Hint","Ko‘rsatma"],"Начни с клетки ":["Start from square ","Katakdan boshlang: "],"Подсказки недоступны в испытаниях":["Hints unavailable in challenges","Sinovlarda ko‘rsatma mavjud emas"],"Локальное сохранение":["Saved on this device","Ushbu qurilmada saqlangan"],"Последний ход бота: ":["Bot's last move: ","Botning oxirgi yurishi: "],"Контроль центра":["Center control","Markaz nazorati"],"Развитие фигур":["Piece development","Donalarni rivojlantirish"],"Безопасность короля":["King safety","Shoh xavfsizligi"],"Продвижение пешек":["Pawn advancement","Piyodalarni oldinga surish"],"Давление на фигуры":["Pressure on pieces","Donalarga bosim"],"Защита фигур":["Piece defense","Donalarni himoya qilish"],"Улучшение подвижности":["Improve mobility","Harakatchanlikni yaxshilash"],"Активизация короля":["King activity","Shoh faolligi"],"Взятие ферзя":["Queen capture","Farzinni olish"],"Взятие пешки":["Pawn capture","Piyodani olish"],"Улучшение позиции":["Improve position","Pozitsiyani yaxshilash"],"♟ Задачи":["♟ Puzzles","♟ Masalalar"],"К списку задач":["Back to puzzles","Masalalar ro‘yxatiga"],"Админ-панель":["Admin panel","Admin paneli"],"Отчёты":["Reports","Hisobotlar"],"Управление":["Management","Boshqaruv"],"Обновить":["Refresh","Yangilash"],"Поиск":["Search","Qidirish"],"Account restricted":["Account restricted","Hisob bloklangan"],"New games disabled for this mode":["New games disabled for this mode","Bu rejimda yangi o‘yinlar o‘chirilgan"],"New challenges disabled":["New challenges disabled","Yangi sinovlar o‘chirilgan"],"Spectating disabled":["Spectating disabled","Tomosha qilish o‘chirilgan"],"Автоигра":["Autoplay","Avtoo‘yin"],"Начать автоигру":["Start autoplay","Avtoo‘yinni boshlash"],"Автоигра · Bot vs Bot":["Autoplay · Bot vs Bot","Avtoo‘yin · Bot vs Bot"],"Продолжить":["Resume","Davom ettirish"],"Демонстрационная партия":["Demo game","Namoyish o‘yini"]};
-const levelsRU=["Новичок","Любитель","Средний","Опытный","Эксперт","Мастер","Кошмар","Непредсказуемый","Невозможный"];
-
-let locale="ru";try{const stored=localStorage.getItem("nex-language");const tgLang=window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code?.split("-")[0];locale=["ru","en","uz"].includes(stored)?stored:["ru","en","uz"].includes(tgLang)?tgLang:"ru"}catch(_){}
-function tr(value){if(locale==="ru"||typeof value!=="string")return value;const col=locale==="en"?0:1;return Object.prototype.hasOwnProperty.call(LEX,value)?LEX[value][col]:value}
-function translatedLabel(value){
- if(typeof value!=="string"||locale==="ru")return value;
- const exact=tr(value);if(exact!==value)return exact;
- const match=value.match(/^(.*?)( · \d+|\s\d+)$/);if(match){const root=tr(match[1]);if(root!==match[1])return root+match[2];const prefix=tr(match[1]+(match[2].startsWith(" · ")?" · ":" "));if(prefix!==match[1]+(match[2].startsWith(" · ")?" · ":" "))return prefix+match[2].trim().replace(/^·\s*/,"")}
- return value;
-}
-function localizeData(data){
- if(!data||typeof data!=="object")return data;
- if(Array.isArray(data)){data.forEach(localizeData);return data}
- for(const [key,val] of Object.entries(data)){
-  if(["title","description","task","message","error","san"].includes(key)&&typeof val==="string")data[key]=translatedLabel(val);
-  else if(key==="tiers"&&Array.isArray(val))data[key]=val.map(tr);
-  else if(val&&typeof val==="object")localizeData(val);
- }
- return data;
-}
-function localizeStatic(){
- document.documentElement.lang=locale;
- if(locale==="ru")return;
- const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;
- while(n=walker.nextNode()){
-  if(n.parentElement?.closest("script,style,#languageSelect"))continue;
-  const raw=n.nodeValue,key=raw.trim();if(!key)continue;let result=tr(key);
-  const level=key.match(/^(\d) · (.+)$/);if(level&&levelsRU.includes(level[2]))result=level[1]+" · "+tr(level[2]);
-  if(result!==key)n.nodeValue=raw.replace(key,result);
- }
- for(const el of document.querySelectorAll("[placeholder],[aria-label]"))for(const attr of ["placeholder","aria-label"]){if(el.hasAttribute(attr))el.setAttribute(attr,tr(el.getAttribute(attr)))}
-}
-function localizedName(name){if(typeof name!=="string")return name;if(name.startsWith("Stockfish · "))return "Stockfish · "+tr(name.slice(12));return ["Гость","Игрок","Чёрные"].includes(name)?tr(name):name}
-
-localizeStatic();
-"use strict";
-const $=id=>document.getElementById(id),tg=window.Telegram?.WebApp,csrf="{{ csrf }}";
-const glyph={P:"♟︎",N:"♞",B:"♝",R:"♜",Q:"♛",K:"♚",p:"♟︎",n:"♞",b:"♝",r:"♜",q:"♛",k:"♚"};
-const names={p:tr("пешка"),n:tr("конь"),b:tr("слон"),r:tr("ладья"),q:tr("ферзь"),k:tr("король")};
-let state=null,selected="",flipped=false,busy=false,received=0,tab="home",generation=0,authReady=false;
-const error=e=>{$("error").textContent=e?.message||String(e||"")};
-async function api(path,data){
- const opts={credentials:"same-origin",cache:"no-store",headers:{"Accept":"application/json"}};
- if(data!==undefined){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.headers["X-CSRFToken"]=csrf;opts.body=JSON.stringify(data)}
- const controller=new AbortController();opts.signal=controller.signal;const timer=setTimeout(()=>controller.abort(),30000);let r;try{r=await fetch("/api/"+path,opts)}catch(e){throw Error(e.name==="AbortError"?tr("Сервер не ответил. Повтори попытку."):tr("Нет соединения с сервером."))}finally{clearTimeout(timer)}
- let j;try{j=await r.json()}catch(e){throw Error(tr("Ошибка сервера (")+r.status+")")}
- if(!r.ok)throw Error(tr(j.error)||tr("Ошибка ")+r.status);
- return localizeData(j);
-}
-function page(next){if(next!=="game")stopAuto();if(next!=="game")document.body.classList.remove("focus-game");if(next==="game"&&!state)return;if(next!=="game"){cancelDrag(false);stopAnimation()}tab=next;for(const n of ["home","game","history","profile","learn","watch"])$(n).hidden=n!==next;document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x.dataset.tab===next));if(next==="history")loadHistory();if(next==="game"){render();tryPremove()}syncSocket();if(next==="profile"){loadProfile();loadRatings();loadLeagues()}if(next==="learn"){loadLessons();loadRecords();if(run&&!run.finished)api("challenges/"+run.id).then(j=>{if(tab==="learn")showRun(j)}).catch(error)}if(next==="watch")loadWatch();else watchId=""}
-function accept(s){if(s.mode!=="demo"||s.result)stopAuto();
- const previous=state,same=previous?.id===s.id;
- if(same&&(previous.moves.length>s.moves.length||(previous.result&&!s.result)))return;
- const predicted=preview;preview=null;
- if(!same){cancelDrag(false);stopAnimation();selected="";premove=null;moveListKey="";renderKey="";if($("promote").open)$("promote").close();flipped=s.color==="black"}
- state=s;received=Date.now();const delta=same?s.moves.length-previous.moves.length:0;
- if(!same||delta||s.result){
-  // Keep a held piece through an opponent move if the exact piece is still there.
-  if(drag&&same&&!s.result&&parse(s.fen)[drag.sq]===drag.item?.p&&drag.item){drag.ply=s.moves.length;selected=drag.sq}
-  else{cancelDrag(false);selected=""}
-  if($("promote").open)$("promote").close();
- }
- if(s.result)premove=null;
- if(delta>0){
-  if(!predicted||delta>1)playSound(s);
-  const frames=(s.frames||[]).filter(f=>f.ply>previous.moves.length+(predicted?1:0));
-  if(tab==="game"&&frames.length&&paintedFen&&placement(paintedFen)!==placement(s.fen))animateFrames(frames);
- }
- render();syncSocket();tryPremove();
-}
-function parse(fen){const out={};fen.split(" ")[0].split("/").forEach((row,r)=>{let f=0;for(const ch of row){if(/\d/.test(ch))f+=Number(ch);else out["abcdefgh"[f++]+(8-r)]=ch}});return out}
-
-const pieceShapes={
-p:'<circle cx="50" cy="27" r="13"/><path d="M40 40h20c-2 15 5 23 13 31l3 8H24l3-8c8-8 15-16 13-31Z"/><path d="M23 79h54l4 9H19Z"/>',
-r:'<path d="M23 17h14v12h7V17h12v12h7V17h14v25l-9 8v21l9 8v9H23v-9l9-8V50l-9-8Z"/><path d="M32 50h36M32 71h36M24 80h52" fill="none"/>',
-n:'<path d="M26 78c0-16 5-25 20-36l-17 4-10-10 19-20 5-10 9 8c22 0 30 17 28 39l-6 25Z"/><path d="M25 78h52l5 10H20Z"/><path d="M41 29h3M54 18c11 7 16 19 14 32" fill="none"/>',
-b:'<path d="M50 9c13 10 22 20 22 32 0 11-9 18-17 20l11 12 10 7v8H24v-8l10-7 11-12c-8-2-17-9-17-20 0-12 9-22 22-32Z"/><path d="M50 23l-9 17M33 72h34M25 80h50" fill="none"/>',
-q:'<circle cx="19" cy="24" r="5"/><circle cx="39" cy="17" r="5"/><circle cx="61" cy="17" r="5"/><circle cx="81" cy="24" r="5"/><path d="M19 30l12 40h38l12-40-17 14-3-21-11 20-11-20-3 21Z"/><path d="M31 70h38l9 10v8H22v-8Z"/><path d="M32 63h36M23 80h54" fill="none"/>',
-k:'<path d="M50 8v24M39 19h22" fill="none" stroke-width="7"/><path d="M50 33c-17-17-32-9-32 6 0 13 11 23 18 28h28c7-5 18-15 18-28 0-15-15-23-32-6Z"/><path d="M36 67h28l12 13v8H24v-8Z"/><path d="M50 34v30M25 80h50" fill="none"/>'
-};
-const NS="http://www.w3.org/2000/svg";
-function makePiece(p){
- const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("aria-hidden","true");
- const white=p===p.toUpperCase();
- const group=document.createElementNS(NS,"g");group.setAttribute("fill",white?"#fff9e9":"#343b3c");group.setAttribute("stroke",white?"#353c38":"#101617");group.setAttribute("stroke-width","3.5");group.setAttribute("stroke-linecap","round");group.setAttribute("stroke-linejoin","round");group.innerHTML=pieceShapes[p.toLowerCase()];
- if(!white)for(const detail of group.querySelectorAll('[fill="none"]'))detail.setAttribute("stroke","#9ba3a1");
- svg.append(group);return svg;
-}
-let cells=new Map(),pieceLayer=null,orientation=null,paintedFen="",pieceNodes=new Map(),preview=null,moveListKey="",markerKey="",renderKey="",lastClockText={},visualQueue=[],visualTimer=null,visualEpoch=0;
-function coordinates(sq){const f="abcdefgh".indexOf(sq[0]),r=Number(sq[1]);return flipped?[7-f,r-1]:[f,8-r]}
-function ensureBoard(){
- if(orientation===flipped&&cells.size===64)return;
- cancelDrag(false);
- const b=$("board");b.replaceChildren();cells=new Map();pieceNodes=new Map();orientation=flipped;paintedFen="";markerKey="";
- const ranks=flipped?[1,2,3,4,5,6,7,8]:[8,7,6,5,4,3,2,1],files=flipped?"hgfedcba":"abcdefgh";
- for(const [ri,r] of ranks.entries())for(const [fi,f] of [...files].entries()){
-  const sq=f+r,el=document.createElement("button");el.type="button";el.dataset.square=sq;
-  el.className="sq "+((r+"abcdefgh".indexOf(f))%2?"dark":"light");el.onclick=e=>{if(e.detail===0)choose(sq)};el.onpointerdown=e=>dragStart(e,sq);
-  if(fi===0){const x=document.createElement("span");x.className="coord";x.textContent=r;el.append(x)}
-  if(ri===7){const x=document.createElement("span");x.className="coord file";x.textContent=f;el.append(x)}
-  cells.set(sq,el);b.append(el);
- }
- pieceLayer=document.createElement("div");pieceLayer.className="pieces";pieceLayer.setAttribute("aria-hidden","true");b.append(pieceLayer);
-}
-function markers(fen,last,interactive){
- const key=[placement(fen),last,interactive,selected,premove,state.check,state.turn,state.legal.join(","),state.captures?.join(",")].join("|");if(key===markerKey)return;markerKey=key;
- const pos=parse(fen),targets=new Set(interactive&&selected?state.legal.filter(m=>m.startsWith(selected)).map(m=>m.slice(2,4)):[]);
- const captures=new Set(interactive&&selected?(state.captures||[]).filter(m=>m.startsWith(selected)).map(m=>m.slice(2,4)):[]);
- for(const [sq,el] of cells){
-  const p=pos[sq],capture=targets.has(sq)&&(captures.has(sq)||!!p);
-  el.classList.toggle("last",!!last&&(last.slice(0,2)===sq||last.slice(2,4)===sq));
-  el.classList.toggle("selected",interactive&&selected===sq);el.classList.toggle("premove",!!(interactive&&premove&&[premove.slice(0,2),premove.slice(2,4)].includes(sq)));
-  el.classList.toggle("target",targets.has(sq));el.classList.toggle("capture",capture);
-  el.classList.toggle("checked",interactive&&state.check&&p===(state.turn==="white"?"K":"k"));
-  el.setAttribute("aria-pressed",String(interactive&&selected===sq));
-  el.setAttribute("aria-label",sq+(p?" "+(p===p.toUpperCase()?tr("белый"):tr("чёрный"))+" "+names[p.toLowerCase()]:"")+(capture?tr(", можно взять"):targets.has(sq)?tr(", доступный ход"):""));
- }
-}
-function placement(fen){return fen.split(" ")[0]}
-function reducedMotion(){return pref("motion","on")==="off"}
-function transform(x,y,unit="%"){return "translate3d("+x+unit+","+y+unit+",0)"}
-function homeTransform(item){return transform(item.x*100,item.y*100)}
-function cancelPiece(item){
- if(!item)return;
- if(item.anim){try{item.anim.cancel()}catch(_){}item.anim=null}
- if(item.timer){clearTimeout(item.timer);item.timer=null}
- item.el.style.transition="";item.el.classList.remove("moving");
-}
-function glide(item,start,duration=220){
- duration=Math.round(duration*({fast:.68,normal:1,smooth:1.45}[pref("anim-speed","normal")]||1));
- cancelPiece(item);const el=item.el,end=homeTransform(item);el.style.transform=end;el.style.zIndex="";
- if(reducedMotion()||start===end)return;
- el.style.zIndex="4";el.classList.add("moving");
- const cleanup=()=>{el.style.transition="";el.style.zIndex="";el.classList.remove("moving")};
- if(typeof el.animate==="function"){
-  try{const anim=el.animate([{transform:start},{transform:end}],{duration,easing:"cubic-bezier(.2,.65,.35,1)"});item.anim=anim;anim.finished.then(()=>{if(item.anim===anim){item.anim=null;cleanup()}}).catch(()=>{});return}catch(_){}
- }
- // CSS transition fallback for WebViews with incomplete Web Animations support.
- el.style.transform=start;void el.offsetWidth;el.style.transition="transform "+duration+"ms cubic-bezier(.2,.65,.35,1)";el.style.transform=end;
- item.timer=setTimeout(()=>{item.timer=null;cleanup()},duration+35);
-}
-function paint(fen,paths=[],last="",interactive=true){
- ensureBoard();markers(fen,last,interactive);
- if(paintedFen&&placement(paintedFen)===placement(fen)){paintedFen=fen;return}
- paintedFen=fen;const pos=parse(fen),destinations=new Map(paths.map(m=>[m.slice(2,4),m.slice(0,2)])),old=pieceNodes,next=new Map(),used=new Set(),origin=dropOrigin;
- dropOrigin=null;
- for(const [sq,p] of Object.entries(pos)){
-  const from=destinations.get(sq);let item=from?old.get(from):old.get(sq);
-  const [x,y]=coordinates(sq);const existing=!!item&&item.p===p&&!used.has(item.el);
-  let start=null;
-  if(from){const [fx,fy]=coordinates(from);start=origin?.from===from&&origin?.to===sq?transform(origin.px,origin.py,"px"):transform(fx*100,fy*100)}
-  if(!existing){item={p,el:document.createElement("div"),anim:null,timer:null,x,y};item.el.className="piece";item.el.append(makePiece(p));pieceLayer.append(item.el)}
-  // If a moving piece is moved again before the first glide ends, continue from
-  // its actual displayed transform rather than jumping back to its old square.
-  if(existing&&from&&item.anim&&!origin){try{const current=getComputedStyle(item.el).transform;if(current&&current!=="none")start=current}catch(_){}}
-  used.add(item.el);next.set(sq,item);item.x=x;item.y=y;item.el.dataset.square=sq;
-  if(from)glide(item,start,origin?.from===from&&origin?.to===sq?150:230);
-  else if(!existing){item.el.style.transform=homeTransform(item)}
- }
- for(const item of old.values())if(!used.has(item.el)){cancelPiece(item);item.el.remove()}
- pieceNodes=next;
-}
-function clearVisualQueue(){
- visualEpoch++;visualQueue=[];if(visualTimer!==null){clearTimeout(visualTimer);visualTimer=null}
-}
-function stopAnimation(){clearVisualQueue();for(const item of pieceNodes.values()){cancelPiece(item);item.el.style.transform=homeTransform(item);item.el.style.zIndex=""}}
-function drawBoard(){if(!state)return;if(preview&&preview.id===state.id)paint(preview.fen,preview.paths,preview.move,false);else if(visualQueue.length||visualTimer!==null){markers(paintedFen||state.fen,state.last,false)}else paint(state.fen,[],state.last,true)}
-function animateFrames(frames){
- clearVisualQueue();
- const actual=paintedFen&&placement(paintedFen);
- visualQueue=frames.filter((f,i)=>!(i===0&&actual===placement(f.fen)));
- if(!visualQueue.length){drawBoard();return}
- const epoch=visualEpoch;
- function step(){
-  if(epoch!==visualEpoch)return;
-  const frame=visualQueue.shift();if(!frame){visualTimer=null;drawBoard();return}
-  paint(frame.fen,frame.paths,frame.uci,visualQueue.length===0);
-  if(visualQueue.length){visualTimer=setTimeout(()=>{visualTimer=null;step()},reducedMotion()?0:155)}
-  else {visualTimer=null;drawBoard()}
- }
- step();
-}
-function previewMove(s,move){
- const pos=parse(s.fen),from=move.slice(0,2),to=move.slice(2,4),piece=pos[from],paths=[from+to];
- if(!piece||!s.legal.includes(move))return null;
- const white=piece===piece.toUpperCase();
- if(piece.toLowerCase()==="p"&&from[0]!==to[0]&&!pos[to])delete pos[to[0]+from[1]];
- if(piece.toLowerCase()==="k"&&Math.abs("abcdefgh".indexOf(from[0])-"abcdefgh".indexOf(to[0]))===2){const rf=(to[0]==="g"?"h":"a")+from[1],rt=(to[0]==="g"?"f":"d")+from[1];pos[rt]=pos[rf];delete pos[rf];paths.push(rf+rt)}
- delete pos[from];pos[to]=move[4]?(white?move[4].toUpperCase():move[4]):piece;
- const rows=[];for(let r=8;r>=1;r--){let row="",empty=0;for(const file of "abcdefgh"){const p=pos[file+r];if(p){if(empty){row+=empty;empty=0}row+=p}else empty++}if(empty)row+=empty;rows.push(row)}
- return {id:s.id,move,paths,fen:rows.join("/")+" "+(white?"b":"w")+" - - 0 1"};
-}
-
-function format(ms){let s=Math.max(0,Math.ceil(ms/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
-function clocks(){if(!state)return;for(const [which,color] of [["top",flipped?"white":"black"],["bottom",flipped?"black":"white"]]){const active=!state.waiting&&!state.result&&(preview?state.turn!==color:state.turn===color);let ms=state[color+"_ms"];if(active&&!preview)ms-=Date.now()-received;const value=state.seconds?format(ms):"∞",key=value+":"+active+":"+pref("low-time","on")+":"+!!state.result;if(lastClockText[which]!==key){lastClockText[which]=key;$(which+"Clock").textContent=value;$(which+"Clock").classList.toggle("on",active);$(which+"Clock").classList.toggle("low",pref("low-time","on")==="on"&&!!state.seconds&&!state.result&&ms<=10000)}}}
-function render(){
- if(!state)return;drawBoard();clocks();
- const uiKey=JSON.stringify([state.id,state.fen,state.moves.length,state.result,state.waiting,state.white,state.black,state.turn,state.check,state.can_move,state.claim_draw,state.draw_offer,state.rematch_offer,state.rematch_room,state.watch_allowed,state.watch_public,flipped,busy,preview?.move,premove]);if(renderKey===uiKey)return;renderKey=uiKey;
- $("topName").textContent=(flipped?"♔ ":"♚ ")+(localizedName(state[flipped?"white":"black"])||tr("Ожидание"));
- $("bottomName").textContent=(flipped?"♚ ":"♔ ")+(localizedName(state[flipped?"black":"white"])||tr("Ожидание"));
- $("status").textContent=preview?(state.mode==="bot"?tr("Компьютер думает…"):tr("Ход отправляется…")):state.result?({"1-0":tr("Белые победили"),"0-1":tr("Чёрные победили"),"1/2-1/2":tr("Ничья"),"aborted":tr("Поиск отменён")}[state.result]||state.result):state.mode==="demo"?tr("Демонстрационная партия")+" · "+(state.turn==="white"?tr("Ход белых"):tr("Ход чёрных")):state.waiting?tr("Ожидаем соперника…"):(state.turn==="white"?tr("Ход белых"):tr("Ход чёрных"))+(state.check?tr(" · Шах"):"")+(state.mode!=="local"&&state.color===state.turn?tr(" · Твой ход"):"");
- $("invitePanel").hidden=!state.waiting;$("roomCode").value=state.id;$("resign").disabled=!!state.result||busy;$("resign").textContent=state.waiting?tr("Отменить поиск"):tr("Сдаться / завершить");$("claimDraw").hidden=!state.claim_draw||!!state.result;$("claimDraw").disabled=busy;
- const key=state.id+":"+state.moves.join(" ");if(moveListKey!==key){moveListKey=key;const list=$("moves");list.replaceChildren();for(let i=0;i<state.moves.length;i+=2)for(const text of [String(i/2+1)+".",state.moves[i],state.moves[i+1]||""]){const e=document.createElement("span");e.textContent=text;list.append(e)}list.scrollTop=list.scrollHeight}clocks();renderNegotiation();renderExtras()
-}
-function choose(sq){if(busy||!state||state.result||state.waiting)return;if(visualTimer!==null||visualQueue.length){clearVisualQueue();drawBoard()}if(!state.can_move){queuePremove(sq);return}const options=state.legal.filter(m=>selected&&m.slice(0,4)===selected+sq);if(options.length===1){play(options[0]);return}if(options.length>1){const box=$("promotionOptions");box.replaceChildren();for(const m of options){const b=document.createElement("button");b.textContent=glyph[m[4]];b.setAttribute("aria-label",names[m[4]]);b.onclick=()=>{$("promote").close();play(m)};box.append(b)}$("promote").showModal();return}const p=parse(state.fen)[sq],own=p&&(p===p.toUpperCase())===(state.turn==="white");selected=own&&selected!==sq?sq:"";drawBoard()}
-async function action(fn){if(busy||!authReady)return;busy=true;generation++;error("");document.querySelectorAll("[data-mode],#join").forEach(b=>b.disabled=true);try{await fn()}catch(e){error(e)}finally{busy=false;generation++;document.querySelectorAll("[data-mode],#join").forEach(b=>b.disabled=false);if(state)render();tryPremove()}}
-function play(move){
- if(busy||!authReady||!state?.can_move||!state.legal.includes(move))return;
- action(async()=>{
-  const id=state.id,ply=state.moves.length;
-  clearVisualQueue();preview=previewMove(state,move);selected="";drawBoard();$("status").textContent=state.mode==="bot"?tr("Компьютер думает…"):tr("Ход отправляется…");playSound(state);
-  if(pref("haptics","on")==="on")try{tg?.HapticFeedback?.impactOccurred("light")}catch(e){}
-  try{accept(await api("room/"+id+"/move",{move,ply}))}
-  catch(e){preview=null;if(state?.id===id){drawBoard();try{accept(await api("room/"+id))}catch(_){} }throw e}
- });
-}
-function start(mode){action(async()=>{const custom=$("customTime"),seconds=custom.value?Math.round(Number(custom.value)*60):Number($("time").value);if(custom.value&&(!custom.checkValidity()||!Number.isFinite(seconds)))throw Error(tr("Укажи время от 1 до 180 минут."));accept(await api("new",{mode,seconds,increment:seconds?Number($("increment").value):0,rated:mode==="match"&&$("rated").checked,level:Number($("level").value)}));page("game")})}
-function extract(value){return value.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0]||value.trim()}
-function join(value){action(async()=>{accept(await api("join",{id:extract(value)}));page("game")})}
-function invitation(){const bot=document.body.dataset.bot;return bot?"https://t.me/"+bot+"?startapp="+state.id:location.origin+"/?room="+state.id}
-$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(invitation());$("status").textContent=tr("Ссылка скопирована")}catch(e){$("roomCode").select();error(tr("Скопируй код вручную"))}};
-$("share").onclick=()=>{const link=invitation();if(tg?.initData&&tg.openTelegramLink)tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent(tr("Сыграем в NEX Chess?")));else if(navigator.share)navigator.share({title:"NEX Chess",url:link}).catch(()=>{});else $("copy").click()};
-$("flip").onclick=()=>{cancelDrag(false);stopAnimation();flipped=!flipped;render()};$("leave").onclick=()=>page("home");$("join").onclick=()=>join($("joinCode").value);$("cancelPromotion").onclick=()=>$("promote").close();
-$("resign").onclick=()=>{if(confirm(state.waiting?tr("Отменить поиск?"):tr("Завершить эту партию?")))action(async()=>accept(await api("room/"+state.id+"/resign",{})))};
-$("claimDraw").onclick=()=>action(async()=>accept(await api("room/"+state.id+"/claim-draw",{})));
-document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>start(b.dataset.mode));document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>page(b.dataset.tab));
-async function loadHistory(){try{const j=await api("history");historyCache=j.games;renderHistory()}catch(e){error(e)}}
-
-function node(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
-function btn(txt,fn,cls=""){const b=node("button",txt,cls);b.type="button";b.onclick=fn;return b}
-async function followRematch(id){if(!id||state?.id===id)return;accept(await api("room/"+id));page("game")}
-function renderNegotiation(){
- const n=$("negotiation");n.replaceChildren();n.hidden=true;if(!state)return;
- const send=(kind,verb)=>action(async()=>{const s=await api("room/"+state.id+"/"+kind,{action:verb});accept(s);if(s.rematch_room)await followRematch(s.rematch_room)});
- const add=(text,kind,verb)=>n.append(btn(text,()=>send(kind,verb)));
- if(state.result&&!state.waiting&&state.result!=="aborted"&&state.mode!=="demo"){
-  n.hidden=false;
-  if(state.rematch_room){n.append(btn(tr("Открыть реванш"),()=>action(()=>followRematch(state.rematch_room))));return}
-  if(state.rematch_offer==="incoming"){n.append(node("strong",tr("Соперник предлагает реванш")));add(tr("Принять"),"rematch","accept");add(tr("Отказаться"),"rematch","decline")}
-  else if(state.rematch_offer==="mine"){n.append(node("span",tr("Реванш предложен")));add(tr("Отменить"),"rematch","cancel")}
-  else add(tr("↻ Реванш"),"rematch","offer");
- }else if(!state.waiting&&["friend","match"].includes(state.mode)){
-  n.hidden=false;
-  if(state.draw_offer==="incoming"){n.append(node("strong",tr("Соперник предлагает ничью")));add(tr("Принять ничью"),"draw","accept");add(tr("Отклонить"),"draw","decline")}
-  else if(state.draw_offer==="mine"){n.append(node("span",tr("Ожидаем ответа на ничью")));add(tr("Отменить"),"draw","cancel")}
-  else add(tr("½ Предложить ничью"),"draw","offer");
- }
-}
-function profileView(p,own){
- const box=node("div",undefined,"panel");
- box.append(node("h2",p.name),node("small",p.friends+tr(" друзей")));
- const metrics=node("div",undefined,"socialgrid");for(const [label,value] of [[tr("Партии"),p.played],[tr("Победы"),p.wins],[tr("Ничьи"),p.draws],[tr("Поражения"),p.losses]]){const m=node("div",undefined,"metric");m.append(node("strong",value),node("small",label));metrics.append(m)}box.append(metrics);
- if(own){const code=node("input");code.value=p.code;code.readOnly=true;code.setAttribute("aria-label",tr("Приватный код для друзей"));box.append(node("h3",tr("Твой код друга")),code,btn(tr("Копировать код"),async()=>{try{await navigator.clipboard.writeText(p.code)}catch(e){code.select();error(tr("Скопируй код вручную"))}}))}
- box.append(node("h3",tr("Медали · ")+p.achievements.filter(a=>a.unlocked).length+"/"+p.achievements.length));
- for(const a of p.achievements){const item=node("div",undefined,"medal"+(a.unlocked?"":" locked")),info=node("div");info.append(node("strong",a.title+(a.unlocked?" ✓":" 🔒")),node("small",a.description+" · "+a.progress+"/"+a.target));const progress=node("progress");progress.max=a.target;progress.value=a.progress;info.append(progress);item.append(node("span",a.icon,"mark"),info);box.append(item)}
- return box;
-}
-async function loadProfile(){if(!authReady)return;try{const [p,f]=await Promise.all([api("profile"),api("friends")]);$("profileBody").replaceChildren(profileView(p,true));const list=$("friendList");list.replaceChildren();if(!f.items.length)list.append(node("p",tr("Пока нет друзей"),"muted"));for(const row of f.items){const card=node("div",undefined,"friendcard");card.append(node("strong",row.name+" · "+({accepted:tr("Друг"),incoming:tr("Входящая заявка"),outgoing:tr("Ожидает ответа")}[row.status])));const act=verb=>action(async()=>{await api("friends/"+row.id+"/action",{action:verb});await loadProfile()});if(row.status==="incoming")card.append(btn(tr("Принять"),()=>act("accept"),"compact"));if(row.status==="accepted")card.append(btn(tr("Профиль"),()=>action(async()=>{const p=await api("friends/"+row.id);$("profileBody").replaceChildren(profileView(p,false),btn(tr("Мой профиль"),loadProfile))}),"compact"));card.append(btn(row.status==="accepted"?tr("Удалить"):tr("Отклонить / отменить"),()=>act("remove"),"compact"));list.append(card)}}catch(e){error(e)}}
-$("addFriend").onclick=()=>action(async()=>{await api("friends/request",{code:$("friendCode").value.trim()});$("friendCode").value="";await loadProfile()});
-$("openProfile").onclick=()=>page("profile");$("openLearn").onclick=()=>page("learn");
-let activeLesson=null,lessonSelection="",lessonDone=false,lessonBusy=false;
-function loadLessons(){if(authReady)$("puzzleMode").onclick()}
-function openLesson(l){$("lessonHint").hidden=!!l.challenge;activeLesson=l;lessonSelection="";lessonDone=false;$("lessonList").hidden=true;$("lessonArea").hidden=false;$("lessonTitle").textContent=l.title;$("lessonDescription").textContent=l.description;$("lessonTask").textContent=l.task;$("lessonMessage").textContent="";drawLesson()}
-function drawLesson(){
- const l=activeLesson;if(!l)return;const b=$("lessonBoard");b.replaceChildren();const pos=parse(l.fen),targets=lessonDone?[]:l.legal.filter(m=>m.startsWith(lessonSelection)&&lessonSelection).map(m=>m.slice(2,4));
- for(let r=8;r>=1;r--)for(const f of "abcdefgh"){const sq=f+r,p=pos[sq],el=node("button",undefined,"sq "+((r+"abcdefgh".indexOf(f))%2?"dark":"light"));el.type="button";el.setAttribute("aria-label",sq+(p?" "+names[p.toLowerCase()]:""));if(sq===lessonSelection)el.classList.add("selected");if(targets.includes(sq)){el.classList.add("target");if(l.captures.some(m=>m.startsWith(lessonSelection)&&m.slice(2,4)===sq))el.classList.add("capture")}if(p){const piece=node("div",undefined,"piece");piece.append(makePiece(p));el.append(piece)}el.onclick=()=>chooseLesson(sq);b.append(el)}
-}
-async function chooseLesson(sq){
- if(lessonBusy||lessonDone||!activeLesson)return;const l=activeLesson,options=l.legal.filter(m=>lessonSelection&&m.slice(0,4)===lessonSelection+sq),move=options[0];
- if(!move){lessonSelection=l.legal.some(m=>m.startsWith(sq))&&lessonSelection!==sq?sq:"";drawLesson();return}
- if(options.length>1){const box=$("promotionOptions");box.replaceChildren();for(const m of options)box.append(btn(glyph[m[4]],()=>{$("promote").close();if(activeLesson===l)submitLesson(l,m)}));$("promote").showModal();return}
- await submitLesson(l,move);
-}
-async function submitLesson(l,move){
- if(lessonBusy||lessonDone||activeLesson!==l)return;
- if(run&&!run.finished&&l.challenge){await submitRun(move);return}
- lessonBusy=true;try{const j=await api("puzzles/"+l.id+"/move",{move});if(activeLesson!==l)return;$("lessonMessage").textContent=j.message;if(j.correct){l.fen=j.fen;lessonDone=true;lessonSelection="";drawLesson()}}catch(e){error(e)}finally{lessonBusy=false}
-}
-$("lessonBack").onclick=()=>{if(run&&!run.finished){showRun(run);return}activeLesson=null;loadLessons()};
-
-
-let drag=null,dropOrigin=null,premove=null,reviewFrames=[],reviewIndex=0,audioContext=null;
-function pref(key,def){try{return localStorage.getItem(key)??def}catch(e){return def}}
-function savePref(key,value){try{localStorage.setItem(key,value)}catch(e){}}
-function updatePrefs(){
- document.body.classList.toggle("light-theme",pref("theme","dark")==="light");
- document.body.classList.toggle("no-motion",pref("motion","on")==="off");
- $("soundToggle").textContent=tr("Звук: ")+(pref("sound","on")==="on"?tr("вкл"):tr("выкл"));
- $("motionToggle").textContent=tr("Анимация: ")+(pref("motion","on")==="on"?tr("вкл"):tr("выкл"));
- for(const b of document.querySelectorAll(".board")){b.classList.toggle("wood",pref("board","green")==="wood");b.classList.toggle("blue",pref("board","green")==="blue")}
-}
-$("themeToggle").onclick=()=>{savePref("theme",pref("theme","dark")==="dark"?"light":"dark");updatePrefs()};
-$("soundToggle").onclick=()=>{savePref("sound",pref("sound","on")==="on"?"off":"on");updatePrefs()};
-$("motionToggle").onclick=()=>{savePref("motion",pref("motion","on")==="on"?"off":"on");updatePrefs()};
-$("boardTheme").onclick=()=>{const themes=["green","wood","blue"];savePref("board",themes[(themes.indexOf(pref("board","green"))+1)%3]);updatePrefs()};
-$("fullScreen").onclick=()=>{try{if(tg?.requestFullscreen)tg.requestFullscreen();else if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>error(tr("Полноэкранный режим недоступен")));else tg?.expand()}catch(e){error(tr("Полноэкранный режим недоступен"))}};
-function playSound(s){
- if(pref("sound","on")==="off"||!audioContext||audioContext.state!=="running")return;
- try{const o=audioContext.createOscillator(),g=audioContext.createGain(),t=audioContext.currentTime;o.type="sine";o.frequency.setValueAtTime(s.result?660:s.check?520:310,t);g.gain.setValueAtTime(.065,t);g.gain.exponentialRampToValueAtTime(.001,t+.11);o.connect(g);g.connect(audioContext.destination);o.start(t);o.stop(t+.12)}catch(e){}
-}
-document.addEventListener("pointerdown",()=>{try{const AC=window.AudioContext||window.webkitAudioContext;if(!audioContext&&AC)audioContext=new AC();if(audioContext?.state==="suspended")audioContext.resume().catch(()=>{})}catch(e){}},{passive:true});
-function dragTarget(d,x,y){
- const col=Math.floor((x-d.rect.left)/d.w),row=Math.floor((y-d.rect.top)/d.h);
- if(col<0||col>7||row<0||row>7)return null;
- const sq=(flipped?"hgfedcba":"abcdefgh")[col]+(flipped?row+1:8-row);
- return cells.get(sq)||null;
-}
-function dragStart(e,sq){
- if(!state||busy||state.result||state.waiting||drag||e.isPrimary===false||(e.button!==undefined&&e.button!==0))return;
- if(visualTimer!==null||visualQueue.length){clearVisualQueue();drawBoard()}
- const rect=$("board").getBoundingClientRect(),item=pieceNodes.get(sq),p=parse(state.fen)[sq],w=rect.width/8,h=rect.height/8;
- if(!w||!h)return;
- const movable=!!item&&(state.can_move?state.legal.some(m=>m.startsWith(sq)):["friend","match"].includes(state.mode)&&p&&(p===p.toUpperCase())===(state.color==="white"));
- const d={sq,x:e.clientX,y:e.clientY,cx:e.clientX,cy:e.clientY,id:e.pointerId,room:state.id,ply:state.moves.length,item:movable?item:null,active:false,hover:null,rect,w,h,px:0,py:0,ox:0,oy:0,wasSelected:selected===sq};
- drag=d;
- if(d.item){
-  // Measure only at press; preserve the user's grab offset, including a piece
-  // that is still in flight. No geometry queries during pointer movement.
-  const actual=item.el.getBoundingClientRect();const sx=item.x*w,sy=item.y*h;
-  d.ox=actual.width?actual.left-rect.left:sx;d.oy=actual.height?actual.top-rect.top:sy;
-  selected=sq;drawBoard();
- }
- try{e.currentTarget?.setPointerCapture?.(e.pointerId)}catch(_){}
-}
-function drawDrag(d,x,y){
- d.cx=x;d.cy=y;d.px=d.ox+x-d.x;d.py=d.oy+y-d.y;
- d.item.el.style.transform=transform(d.px,d.py,"px");
- const target=dragTarget(d,x,y);if(d.hover!==target){d.hover?.classList.remove("drag-hover");d.hover=target;target?.classList.add("drag-hover")}
-}
-document.addEventListener("pointermove",e=>{
- const d=drag;if(!d||d.id!==e.pointerId||!d.item)return;
- if(!d.active){
-  if(Math.hypot(e.clientX-d.x,e.clientY-d.y)<2)return;
-  d.active=true;cancelPiece(d.item);d.item.el.classList.add("dragging");d.item.el.style.zIndex="12";
- }
- // A pointer event already contains the newest sample. Direct compositor
- // transform avoids an additional RAF wait, hit-test, layout and full render.
- const samples=e.getCoalescedEvents?.(),last=samples?.length?samples[samples.length-1]:e;
- drawDrag(d,last.clientX,last.clientY);
- if(e.cancelable)e.preventDefault();
-},{passive:false});
-function finishDrag(d,returnSmooth){
- d.hover?.classList.remove("drag-hover");
- if(d.active&&d.item){const el=d.item.el;el.classList.remove("dragging");if(returnSmooth)glide(d.item,transform(d.px,d.py,"px"),170);else {el.style.transform=homeTransform(d.item);el.style.zIndex=""}}
- if(drag===d)drag=null;
-}
-function cancelDrag(smooth=true){if(drag)finishDrag(drag,smooth);dropOrigin=null}
-document.addEventListener("pointercancel",e=>{if(drag?.id===e.pointerId)cancelDrag(true)});
-window.addEventListener("blur",()=>cancelDrag(true));
-window.addEventListener("resize",()=>cancelDrag(true));
-document.addEventListener("pointerup",e=>{
- const d=drag;if(!d||d.id!==e.pointerId)return;
- if(state?.id!==d.room||state.moves.length!==d.ply||busy){cancelDrag(true);return}
- const target=dragTarget(d,e.clientX,e.clientY),sq=target?.dataset.square;
- if(!d.active){finishDrag(d,false);if(sq===d.sq){if(d.item){if(d.wasSelected)selected="";drawBoard()}else choose(d.sq)}return}
- drawDrag(d,e.clientX,e.clientY);
- if(!sq||sq===d.sq){finishDrag(d,true);selected=d.sq;drawBoard();return}
- const options=state.can_move?state.legal.filter(m=>m.slice(0,4)===d.sq+sq):[];
- if(options.length===1){const origin={from:d.sq,to:sq,px:d.px,py:d.py};finishDrag(d,false);dropOrigin=origin;selected=d.sq;play(options[0]);if(!preview){dropOrigin=null;glide(d.item,transform(d.px,d.py,"px"),170)}return}
- finishDrag(d,true);selected=d.sq;
- if(options.length>1){choose(sq);return}
- if(!state.can_move&&["friend","match"].includes(state.mode)){queuePremove(sq);return}
- drawBoard();
-});
-
-function renderExtras(){
- if(!state)return;updateAutoControls();
- const goal=$("botGoal"),labels={center:"Контроль центра",development:"Развитие фигур",king_safety:"Безопасность короля",pawns:"Продвижение пешек",pressure:"Давление на фигуры",defense:"Защита фигур",mobility:"Улучшение подвижности",king_activity:"Активизация короля",capture_queen:"Взятие ферзя",capture_pawn:"Взятие пешки",capture:"Взятие",promotion:"Превращение пешки",mate:"Мат",position:"Улучшение позиции"};goal.hidden=state.mode!=="bot"||!state.bot_goal;goal.textContent=goal.hidden?"":tr("Последний ход бота: ")+tr(labels[state.bot_goal]||"Улучшение позиции");const pieces=Object.values(parse(preview?.fen||state.fen)),value={p:1,n:3,b:3,r:5,q:9,k:0};
- const totals=[0,0];for(const p of pieces){totals[p===p.toUpperCase()?0:1]+=value[p.toLowerCase()]}
- $("material").textContent=tr("Материал: ")+(totals[0]===totals[1]?tr("равно"):totals[0]>totals[1]?tr("белые +")+(totals[0]-totals[1]):tr("чёрные +")+(totals[1]-totals[0]))+" · "+(state.rated?"Elo":tr("Тренировка"))+" · "+state.seconds/60+"+"+state.increment;
- $("material").textContent+=tr(" · Взято белыми: ")+((state.captured?.white||[]).map(p=>glyph[p]).join("")||"—")+tr(" · Взято чёрными: ")+((state.captured?.black||[]).map(p=>glyph[p]).join("")||"—");
- if(premove)$("material").textContent+=" · Premove: "+premove.slice(0,4);
- $("reviewControls").hidden=!state.result||state.result==="aborted";
- const consent=$("watchConsent");consent.hidden=state.rated||!["friend","match"].includes(state.mode)||!!state.result;$("allowWatch").checked=!!state.watch_allowed;$("watchInfo").textContent=state.watch_public?tr("Трансляция открыта"):tr("Оба игрока должны согласиться");
-}
-async function loadRatings(){try{const [r,l]=await Promise.all([api("ratings"),api("leaders?category="+encodeURIComponent($("ratingCat").value)+"&friends="+($("friendsOnly").checked?"1":"0"))]);const b=$("ratingBody");b.replaceChildren();for(const [c,val] of Object.entries(r.ratings))b.append(node("div",c.toUpperCase()+" · "+val,"rankrow"));const cat=$("ratingCat").value;const values=r.history.filter(x=>x.category===cat).reverse().map(x=>x.after);if(values.length){const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 300 80");svg.setAttribute("width","100%");const line=document.createElementNS(NS,"polyline"),min=Math.min(...values)-5,max=Math.max(...values)+5;line.setAttribute("points",values.map((v,i)=>(10+280*i/Math.max(1,values.length-1))+","+(70-60*(v-min)/(max-min))).join(" "));line.setAttribute("stroke","#91bc58");line.setAttribute("stroke-width","3");line.setAttribute("fill","none");svg.append(line);b.append(svg)}const list=$("leaderBody");list.replaceChildren();if(!l.items.length)list.append(node("p",tr("Пока нет рейтинговых партий")));l.items.forEach((x,i)=>list.append(node("div",(i+1)+". "+x.name+" — "+x.rating,"rankrow")))}catch(e){error(e)}}
-$("ratingCat").onchange=loadRatings;$("friendsOnly").onchange=loadRatings;
-$("puzzleMode").onclick=async()=>{if(run&&!run.finished){showRun(run);return}try{const j=await api("puzzles");$("lessonArea").hidden=true;const list=$("lessonList");list.hidden=false;list.replaceChildren();const daily=j.items.find(x=>x.id===j.daily);if(daily)list.append(btn(tr("Задача дня"),()=>openLesson({...daily}),"primary"));for(const p of j.items)list.append(btn((p.done?"✓ ":"")+p.title,()=>openLesson({...p}),"lessonpick"))}catch(e){error(e)}};
-let reviewRoom="",analyses=new Map(),analysisBusy=false;
-function showAnalysis(){
- $("retryArea").hidden=true;retryData=null;
- const a=analyses.get(reviewIndex),box=$("analysisStatus");$("retryError").hidden=!a||!["Inaccuracy","Mistake","Missed","Blunder"].includes(a.classification);$("analyzeMove").disabled=analysisBusy||reviewIndex===0||!!a;
- if(a)box.textContent=a.classification+tr(" · лучший: ")+a.best+tr(" · оценка белых ")+(a.white_cp/100).toFixed(2)+tr(" · точность хода ")+a.accuracy+tr("% · глубина ")+a.depth;else box.textContent=reviewIndex===0?tr("Выбери ход."):tr("Оценка ещё не рассчитана.");
- const items=[...analyses.values()].sort((x,y)=>x.ply-y.ply),chart=$("analysisChart");chart.replaceChildren();if(!items.length)return;
- const avg=items.reduce((s,x)=>s+x.accuracy,0)/items.length;chart.append(node("p",tr("Приблизительная точность проанализированных ходов: ")+avg.toFixed(1)+"% · "+items.length+"/"+(reviewFrames.length-1),"muted"));
- const svg=document.createElementNS(NS,"svg");svg.setAttribute("viewBox","0 0 300 84");svg.setAttribute("width","100%");const axis=document.createElementNS(NS,"line");for(const [k,v] of Object.entries({x1:5,y1:42,x2:295,y2:42,stroke:"#888"}))axis.setAttribute(k,v);svg.append(axis);const line=document.createElementNS(NS,"polyline");line.setAttribute("points",items.map(x=>(5+290*x.ply/Math.max(1,reviewFrames.length-1))+","+(42-36*Math.max(-1,Math.min(1,x.white_cp/700)))).join(" "));line.setAttribute("stroke","#91bc58");line.setAttribute("stroke-width","2");line.setAttribute("fill","none");svg.append(line);chart.append(svg);
-}
-$("analyzeMove").onclick=async()=>{if(analysisBusy||!reviewIndex||!reviewRoom)return;const id=reviewRoom,i=reviewIndex;analysisBusy=true;showAnalysis();try{const a=await api("room/"+id+"/analysis/move",{ply:i});if(reviewRoom===id)analyses.set(i,a)}catch(e){error(e);$("analysisStatus").textContent=e.message}finally{analysisBusy=false;if(reviewRoom===id)showAnalysis()}};
-function paintReview(){const frame=reviewFrames[reviewIndex];if(!frame)return;const b=$("reviewBoard");b.replaceChildren();const pos=parse(frame.fen);for(let r=8;r>=1;r--)for(const f of "abcdefgh"){const sq=f+r,el=node("div",undefined,"sq "+((r+"abcdefgh".indexOf(f))%2?"dark":"light"));const p=pos[sq];if(p){const d=node("div",undefined,"piece");d.append(makePiece(p));el.append(d)}b.append(el)}$("reviewLabel").textContent=reviewIndex+" / "+(reviewFrames.length-1)+" · "+frame.san;$("reviewPrev").disabled=reviewIndex===0;$("reviewNext").disabled=reviewIndex===reviewFrames.length-1;updatePrefs();showAnalysis()}
-$("reviewGame").onclick=async()=>{try{const id=state.id,r=await api("room/"+id+"/replay"),a=await api("room/"+id+"/analysis");reviewRoom=id;analyses=new Map(a.items.map(x=>[x.ply,x]));reviewFrames=r.frames;reviewIndex=0;$("pgnText").value=r.pgn;$("reviewDialog").showModal();paintReview()}catch(e){error(e)}};
-$("reviewPrev").onclick=()=>{if(reviewIndex>0){reviewIndex--;paintReview()}};$("reviewNext").onclick=()=>{if(reviewIndex<reviewFrames.length-1){reviewIndex++;paintReview()}};
-$("copyPgn").onclick=async()=>{try{await navigator.clipboard.writeText($("pgnText").value)}catch(e){$("pgnText").select()}};$("closeReview").onclick=()=>{stopReplay();$("reviewDialog").close()};
-updatePrefs();
-
-
-function queuePremove(sq){
- if(!state||!["friend","match"].includes(state.mode)||!state.color)return;
- const p=parse(state.fen)[sq],own=p&&(p===p.toUpperCase())===(state.color==="white");
- if(own){premove=null;selected=selected===sq?"":sq}
- else if(selected){
-  const from=selected,roomId=state.id,source=parse(state.fen)[from],promotion=source?.toLowerCase()==="p"&&["1","8"].includes(sq[1]);
-  if(promotion){const box=$("promotionOptions");box.replaceChildren();for(const q of ["q","r","b","n"]){const b=btn(glyph[q],()=>{$("promote").close();if(state?.id!==roomId||state.result)return;premove=from+sq+q;selected="";render();tryPremove()});box.append(b)}$("promote").showModal();return}
-  premove=selected+sq;selected="";
- }else premove=null;
- render();
-}
-function tryPremove(){
- if(!premove||!state||busy||drag?.active||tab!=="game"||!state.can_move||state.result)return;
- const m=premove;premove=null;
- if(state.legal.includes(m))play(m);else render();
-}
-
-let run=null,runDeadline=0,runBusy=false,watchId="",watchBusy=false,retryData=null,retrySelected="",retryBusy=false;
-async function loadRecords(){try{const j=await api("challenges/records");$("runRecords").textContent=j.records.map(x=>(x.mode==="survival"?"Survival":"Rush "+x.duration/60+tr(" мин"))+": "+x.best).join(" · ")}catch(e){error(e)}}
-function showRun(j){$("lessonHint").hidden=true;
- run=j;runDeadline=j.remaining===null?0:Date.now()+j.remaining*1000;$("runStatus").hidden=false;
- $("endRun").hidden=j.finished;$("lessonBack").hidden=!j.finished;
- if(j.finished){activeLesson=null;$("lessonArea").hidden=true;$("lessonList").hidden=false;$("runFeedback").textContent=tr("Испытание завершено · ")+j.score+tr(" решено");loadRecords()}
- else if(j.item){openLesson({...j.item,challenge:true});$("lessonBack").hidden=true}
- updateRunClock();
-}
-function updateRunClock(){
- if(!run)return;const seconds=runDeadline?Math.max(0,Math.ceil((runDeadline-Date.now())/1000)):null;
- $("runScore").textContent=tr("Решено: ")+run.score+tr(" · Ошибки: ")+run.mistakes+"/3"+(seconds===null?"":" · "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"));
- if(!run.finished&&seconds===0&&!runBusy&&tab==="learn"){runBusy=true;api("challenges/"+run.id).then(showRun).catch(error).finally(()=>runBusy=false)}
-}
-async function beginRun(mode,duration){if(runBusy)return;runBusy=true;try{$("runFeedback").textContent="";showRun(await api("challenges/start",{mode,duration}))}catch(e){error(e)}finally{runBusy=false}}
-async function submitRun(move){if(runBusy||!run||run.finished)return;runBusy=true;lessonBusy=true;try{const j=await api("challenges/"+run.id+"/move",{cursor:run.cursor,move});showRun(j);if(!j.finished)$("runFeedback").textContent=j.correct?tr("Верно!"):tr("Ошибка. Следующая задача.")}catch(e){error(e)}finally{lessonBusy=false;runBusy=false}}
-$("rush3").onclick=()=>beginRun("rush",180);$("rush5").onclick=()=>beginRun("rush",300);$("survival").onclick=()=>beginRun("survival",0);
-$("endRun").onclick=async()=>{if(!run||runBusy)return;runBusy=true;try{showRun(await api("challenges/"+run.id+"/stop"));$("lessonBack").hidden=false}catch(e){error(e)}finally{runBusy=false}};
-setInterval(updateRunClock,500);
-async function loadLeagues(){try{const j=await api("leagues"),b=$("leagueBody");b.replaceChildren();if(!j.eligible){b.append(node("p",tr("Лиги доступны подтверждённым аккаунтам Telegram.")));return}b.append(node("h3",j.tiers[j.tier]+tr(" лига")),node("p",tr("Очки: ")+j.points+(j.target?" / "+j.target:tr(" · Высшая лига"))+(j.rank?tr(" · Место ")+j.rank:"")),node("small",tr("Новая неделя: ")+j.ends+tr(" (UTC). Победа +3, ничья +1. Для повышения набери цель за неделю.")));if(j.target){const bar=node("progress");bar.max=j.target;bar.value=Math.min(j.points,j.target);b.append(bar)}for(const [i,x] of j.leaders.entries())b.append(node("div",(i+1)+". "+x.name+" — "+x.points+(x.mine?tr(" (ты)"):""),"rankrow"));if(!j.leaders.length)b.append(node("p",tr("Пока никто не набрал очков.")));b.append(node("small",j.tiers.join(" → ")))}catch(e){error(e)}}
-function staticBoard(id,fen,last="",handler=null,selection="",legal=[]){
- const b=$(id),pos=parse(fen);b.replaceChildren();const targets=legal.filter(m=>selection&&m.startsWith(selection)).map(m=>m.slice(2,4));
- for(let r=8;r>=1;r--)for(const file of "abcdefgh"){const sq=file+r,p=pos[sq],el=node(handler?"button":"div",undefined,"sq "+((r+"abcdefgh".indexOf(file))%2?"dark":"light"));if(handler){el.type="button";el.onclick=()=>handler(sq);el.setAttribute("aria-label",sq)}if(last&&(last.slice(0,2)===sq||last.slice(2,4)===sq))el.classList.add("last");if(selection===sq)el.classList.add("selected");if(targets.includes(sq)){el.classList.add("target");if(p)el.classList.add("capture")}if(p){const d=node("div",undefined,"piece");d.append(makePiece(p));el.append(d)}b.append(el)}updatePrefs();
-}
-async function loadWatch(){if(!authReady)return;watchId="";$("watchArea").hidden=true;$("watchList").hidden=false;try{const j=await api("watch"),list=$("watchList");list.replaceChildren();if(!j.items.length)list.append(node("p",tr("Сейчас нет открытых партий.")));for(const x of j.items)list.append(btn(x.white+" — "+x.black+" · "+x.plies+tr(" ходов"),()=>{watchId=x.id;$("watchList").hidden=true;$("watchArea").hidden=false;pullWatch()},"lessonpick"))}catch(e){error(e)}}
-async function pullWatch(){if(!watchId||watchBusy||tab!=="watch")return;const id=watchId;watchBusy=true;try{const j=await api("watch/"+id);if(id!==watchId)return;$("watchNames").textContent=j.white+" — "+j.black;staticBoard("watchBoard",j.fen,j.last);const fmt=t=>Math.floor(t/60000)+":"+String(Math.floor(t/1000)%60).padStart(2,"0");$("watchClocks").textContent=(j.seconds?fmt(j.white_ms)+" / "+fmt(j.black_ms)+" · ":"")+ (j.result||(tr("Ход: ")+(j.turn==="white"?tr("белые"):tr("чёрные"))));if(j.result)watchId=""}catch(e){error(e);loadWatch()}finally{watchBusy=false}}
-$("refreshWatch").onclick=loadWatch;$("closeWatch").onclick=loadWatch;setInterval(pullWatch,2000);
-$("allowWatch").onchange=()=>action(async()=>{await api("room/"+state.id+"/watch",{allow:$("allowWatch").checked});accept(await api("room/"+state.id))});
-$("retryError").onclick=async()=>{try{const id=reviewRoom,ply=reviewIndex,j=await api("room/"+id+"/retry?ply="+ply);if(reviewRoom!==id||reviewIndex!==ply)return;retryData={...j,id,ply};retrySelected="";$("retryArea").hidden=false;$("analysisStatus").textContent=tr("Найди лучший ход вместо ошибки.");$("retryMessage").textContent=tr("Выбери фигуру и ход.");renderRetry()}catch(e){error(e)}};
-function renderRetry(){if(retryData)staticBoard("retryBoard",retryData.fen,"",chooseRetry,retrySelected,retryData.legal)}
-async function chooseRetry(sq){if(!retryData||retryBusy)return;const d=retryData,options=d.legal.filter(m=>retrySelected&&m.slice(0,4)===retrySelected+sq);
- if(!options.length){retrySelected=d.legal.some(m=>m.startsWith(sq))&&retrySelected!==sq?sq:"";renderRetry();return}
- if(options.length>1){const box=$("retryMessage");box.replaceChildren(node("span",tr("Выбери превращение:")));for(const m of options)box.append(btn(glyph[m[4]],()=>sendRetry(d,m)));return}
- await sendRetry(d,options[0]);
-}
-async function sendRetry(d,move){if(retryBusy||retryData!==d)return;retryBusy=true;try{const j=await api("room/"+d.id+"/retry/move",{ply:d.ply,move});if(retryData!==d)return;$("retryMessage").textContent=j.message;if(j.correct){d.fen=j.fen;d.legal=[];retrySelected="";renderRetry()}}catch(e){error(e)}finally{retryBusy=false}}
-$("closeRetry").onclick=()=>showAnalysis();
-
-
-let historyCache=[],replayTimer=null;
-const preferenceRows=[
- ["coords","Координаты","no-coords","on"],["hints","Подсказки ходов","no-hints","on"],["last","Последний ход","no-last","on"],["check","Подсветка шаха","no-check","on"],["material","Взятые фигуры и материал","no-material","on"],["moves","Список ходов","no-moves","on"],["haptics","Вибрация",null,"on"],["contrast","Контрастная доска","contrast-board","off"],["low-time","Предупреждение о времени",null,"on"]
-];
-function applyNewPrefs(){for(const [key,label,cls,def] of preferenceRows)if(cls)document.body.classList.toggle(cls,cls==="contrast-board"?pref(key,def)==="on":pref(key,def)==="off");lastClockText={};if(state)clocks()}
-function openSettings(){
- const box=$("settingsOptions");box.replaceChildren();
- for(const [key,label,cls,def] of preferenceRows){
-  const row=node("label",undefined,"pref-row"),input=node("input");input.type="checkbox";input.checked=pref(key,def)==="on";input.onchange=()=>{savePref(key,input.checked?"on":"off");applyNewPrefs()};row.append(input,node("span",tr(label)));box.append(row)
- }
- $("animationSpeed").value=pref("anim-speed","normal");$("settingsDialog").showModal()
-}
-$("settingsOpen").onclick=openSettings;$("settingsClose").onclick=()=>$("settingsDialog").close();$("animationSpeed").onchange=()=>savePref("anim-speed",$("animationSpeed").value);
-$("languageSelect").value=locale;$("languageSelect").onchange=()=>{const lang=$("languageSelect").value;if(!["ru","en","uz"].includes(lang)||lang===locale)return;try{localStorage.setItem("nex-language",lang);sessionStorage.setItem("nex-resume",JSON.stringify({tab,id:state?.id||""}))}catch(_){}location.reload()};
-$("focusGame").onclick=()=>{document.body.classList.toggle("focus-game");cancelDrag(false);if(state)drawBoard()};
-function refreshConnection(){if(tab!=="game")return;const label=navigator.onLine===false?tr("Нет сети"):socket?.readyState===1?tr("Онлайн · WebSocket"):tr("Резервное соединение");if($("connectionLabel").textContent!==label)$("connectionLabel").textContent=label}
-function favoriteIds(){try{const x=JSON.parse(pref("favorite-games","[]"));return new Set(Array.isArray(x)?x.filter(s=>typeof s==="string"):[])}catch(_){return new Set()}}
-function filterHistory(games,query,mode,result,onlyFavorites,favs){
- const q=query.trim().toLocaleLowerCase();return games.filter(g=>(!mode||g.mode===mode)&&(!q||(g.white+" "+g.black).toLocaleLowerCase().includes(q))&&(!onlyFavorites||favs.has(g.id))&&(!result||(result==="active"?!g.result:result==="done"?["1-0","0-1","1/2-1/2"].includes(g.result):g.result===result)));
-}
-function renderHistory(){
- const list=$("historyList"),favs=favoriteIds(),games=filterHistory(historyCache,$("historySearch").value,$("historyMode").value,$("historyResult").value,$("historyFavorites").checked,favs);
- list.replaceChildren();if(!games.length){list.textContent=tr("Нет подходящих партий");return}
- for(const g of games){
-  const row=node("div",undefined,"historyrow"),button=node("button",localizedName(g.white)+" — "+(localizedName(g.black)||tr("Ожидание")),"historyitem");
-  button.append(node("small",(g.result||tr("В процессе"))+" · "+g.plies+tr(" полуходов")));button.onclick=()=>action(async()=>{accept(await api("room/"+g.id));page("game")});
-  const favorite=btn(favs.has(g.id)?"★":"☆",()=>{const ids=favoriteIds();if(ids.has(g.id))ids.delete(g.id);else ids.add(g.id);savePref("favorite-games",JSON.stringify([...ids].slice(-200)));renderHistory()},"fav");
-  favorite.setAttribute("aria-label",tr(favs.has(g.id)?"Убрать из избранного":"Добавить в избранное"));favorite.setAttribute("aria-pressed",String(favs.has(g.id)));row.append(button,favorite);list.append(row)
- }
-}
-$("historySearch").oninput=renderHistory;$("historyMode").onchange=renderHistory;$("historyResult").onchange=renderHistory;$("historyFavorites").onchange=renderHistory;
-function stopReplay(){if(replayTimer!==null){clearInterval(replayTimer);replayTimer=null}$("reviewAuto").textContent=tr("Воспроизвести")}
-$("reviewAuto").onclick=()=>{if(replayTimer!==null){stopReplay();return}if(reviewFrames.length<2)return;if(reviewIndex>=reviewFrames.length-1){reviewIndex=0;paintReview()}$("reviewAuto").textContent=tr("Пауза");replayTimer=setInterval(()=>{if(!$("reviewDialog").open||reviewIndex>=reviewFrames.length-1){stopReplay();return}reviewIndex++;paintReview()},900)};
-$("reviewDialog").addEventListener("close",stopReplay);
-$("downloadPgn").onclick=()=>{if(!reviewRoom||!$("pgnText").value)return;const url=URL.createObjectURL(new Blob([$("pgnText").value],{type:"application/x-chess-pgn;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="nex-chess-"+reviewRoom+".pgn";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-$("copyFen").onclick=async()=>{const fen=reviewFrames[reviewIndex]?.fen;if(!fen)return;try{await navigator.clipboard.writeText(fen);$("analysisStatus").textContent=tr("FEN скопирован")}catch(_){window.prompt("FEN",fen)}};
-$("lessonHint").onclick=async()=>{const l=activeLesson;if(!l||lessonDone||lessonBusy)return;if(l.challenge||run&&!run.finished){$("lessonMessage").textContent=tr("Подсказки недоступны в испытаниях");return}try{const result=await api("puzzles/"+l.id+"/hint");if(activeLesson===l){lessonSelection=result.square;drawLesson();$("lessonMessage").textContent=tr("Начни с клетки ")+result.square}}catch(e){error(e)}};
-applyNewPrefs();setInterval(refreshConnection,1000);
-
-
-
-let ownerReady=false,autoRunning=false,autoTimer=null,autoInFlight=false,autoEpoch=0;
-function updateAutoControls(){const visible=ownerReady&&state?.mode==="demo"&&!state.result;$("autoControls").hidden=!visible;$("autoPause").textContent=tr(autoRunning?"Пауза":"Продолжить")}
-function stopAuto(){autoRunning=false;autoEpoch++;if(autoTimer!==null){clearTimeout(autoTimer);autoTimer=null}if(state)updateAutoControls()}
-function scheduleAuto(){if(!autoRunning||autoTimer!==null||autoInFlight||document.hidden||tab!=="game"||state?.mode!=="demo"||state.result)return;autoTimer=setTimeout(()=>{autoTimer=null;stepAuto()},550)}
-async function stepAuto(){
- if(!ownerReady||!autoRunning||autoInFlight||busy||document.hidden||tab!=="game"||state?.mode!=="demo"||state.result){scheduleAuto();return}
- const id=state.id,ply=state.moves.length,epoch=autoEpoch;autoInFlight=true;busy=true;generation++;
- try{const next=await api("admin/auto/"+id+"/step",{ply,level:Number($("autoLevel").value)});if(state?.id===id)accept(next)}
- catch(e){stopAuto();error(e)}
- finally{busy=false;generation++;autoInFlight=false;if(state?.id===id)render();if(epoch===autoEpoch&&autoRunning)scheduleAuto();else if(autoRunning)scheduleAuto()}
-}
-$("autoStart").onclick=async()=>{if(!ownerReady||busy||autoInFlight)return;stopAuto();await action(async()=>{accept(await api("admin/auto/start",{level:Number($("autoLevel").value)}));$("adminDialog").close();page("game");autoRunning=true;updateAutoControls();scheduleAuto()})};
-$("autoPause").onclick=()=>{if(!ownerReady||state?.mode!=="demo"||state.result)return;if(autoRunning){stopAuto();return}autoRunning=true;updateAutoControls();scheduleAuto()};
-document.addEventListener("visibilitychange",()=>{if(document.hidden)stopAuto()});
-
-let adminData=null,adminOffset=0,adminTotal=0,adminBusy=false,adminReportSeq=0;
-function adminStatus(message){$("adminStatus").textContent=String(message||"")}
-function fillAdminSelect(id,items){const el=$(id),old=el.value;el.replaceChildren();for(const item of items){const opt=node("option",item.title);opt.value=item.id;el.append(opt)}if(items.some(x=>x.id===old))el.value=old}
-async function adminRefresh(){try{
- const data=await api("admin/catalog");adminData=data;
- fillAdminSelect("adminReport",data.reports);fillAdminSelect("adminAction",data.actions);
- const metrics=$("adminMetrics");metrics.replaceChildren();
- for(const [key,value] of Object.entries({...data.counts,functions:data.reports.length*2+data.actions.length,database:data.database})){
-  const metric=node("div");metric.append(node("small",key),node("strong",String(value)));metrics.append(metric)
- }
- $("adminSwitches").textContent=Object.entries(data.switches).map(([k,v])=>k+": "+(v?"ON":"OFF")).join(" · ");
- adminActionChanged();adminStatus("Owner verified · "+data.owner)
- }catch(e){adminStatus(e.message)}}
-async function adminLoad(reset=false){
- if(!adminData)return;if(reset)adminOffset=0;
- const key=$("adminReport").value,seq=++adminReportSeq,q=$("adminSearch").value;
- try{
- const data=await api("admin/report/"+key+"?offset="+adminOffset+"&q="+encodeURIComponent(q));
- if(seq!==adminReportSeq)return;adminTotal=data.total;adminOffset=data.offset;
- $("adminPage").textContent=(data.total?data.offset+1:0)+"–"+Math.min(data.offset+data.items.length,data.total)+" / "+data.total;
- $("adminPrev").disabled=adminOffset===0;$("adminNext").disabled=adminOffset+50>=adminTotal;
- const table=node("table"),head=node("tr");for(const field of data.fields)head.append(node("th",field));table.append(head);
- for(const row of data.items){
-  const trEl=node("tr");for(const field of data.fields){const val=row[field]??"";const td=node("td",String(val));td.title=String(val);trEl.append(td)}
-  trEl.onclick=()=>{$("adminTarget").value=String(row.player??row.profile_id??row.id??"")};table.append(trEl)
- }
- $("adminTable").replaceChildren(table);
- }catch(e){adminStatus(e.message)}
-}
-function adminActionChanged(){const spec=adminData?.actions.find(a=>a.id===$("adminAction").value);$("adminTarget").hidden=spec?.target==="none";$("adminTarget").placeholder=spec?.target==="player"?"tg:123… / guest:…":spec?.target==="integer"?"Numeric request ID":"UUID";if(spec?.target==="none")$("adminTarget").value=""}
-$("adminOpen").onclick=async()=>{$("adminDialog").showModal();await adminRefresh();await adminLoad(true)};
-$("adminClose").onclick=()=>$("adminDialog").close();$("adminRefresh").onclick=async()=>{await adminRefresh();await adminLoad(true)};
-$("adminLoad").onclick=()=>adminLoad(true);$("adminReport").onchange=()=>adminLoad(true);
-$("adminPrev").onclick=()=>{adminOffset=Math.max(0,adminOffset-50);adminLoad()};$("adminNext").onclick=()=>{if(adminOffset+50<adminTotal){adminOffset+=50;adminLoad()}};
-$("adminExport").onclick=async()=>{try{const key=$("adminReport").value,r=await fetch("/api/admin/export/"+key+"?offset="+adminOffset+"&q="+encodeURIComponent($("adminSearch").value),{credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("Export: "+r.status);const url=URL.createObjectURL(await r.blob()),a=node("a");a.href=url;a.download="nex-"+key+".csv";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){adminStatus(e.message)}};
-$("adminAction").onchange=adminActionChanged;
-$("adminExecute").onclick=async()=>{
- if(adminBusy||!adminData)return;const key=$("adminAction").value,spec=adminData.actions.find(a=>a.id===key);
- if(!spec)return;let target=spec.target==="none"?"":$("adminTarget").value.trim();if(spec.target==="player"&&/^\d+$/.test(target))target="tg:"+target;
- const reason=$("adminReason").value.trim();
- if(reason.length<3){adminStatus("Укажи причину (минимум 3 символа).");return}
- if(!confirm(spec.title+"\n"+target+"\n"+reason))return;
- adminBusy=true;$("adminExecute").disabled=true;
- try{const result=await api("admin/action/"+key,{target,reason,confirm:key});$("adminReason").value="";await adminRefresh();await adminLoad();adminStatus("OK · "+JSON.stringify(result.details))}catch(e){adminStatus(e.message)}finally{adminBusy=false;$("adminExecute").disabled=false}
-};
-
-let socket=null,socketRoom="",socketRetry=0,polling=false,dirty=false,lastPull=0;
-function syncSocket(){
- const id=tab==="game"&&state?state.id:"";
- if(socketRoom!==id){if(socket){socket.onclose=null;socket.close()}socket=null;socketRoom=id;socketRetry=0}
- if(!id||socket||Date.now()<socketRetry||!window.WebSocket)return;
- try{
-  const ws=new WebSocket((location.protocol==="https:"?"wss:":"ws:")+"//"+location.host+"/ws/room/"+id);socket=ws;
-  ws.onmessage=()=>{if(socket===ws){dirty=true;refreshRoom()}};
-  ws.onclose=()=>{if(socket===ws){socket=null;socketRetry=Date.now()+3000}};
-  ws.onerror=()=>{try{ws.close()}catch(e){}};
- }catch(e){socketRetry=Date.now()+3000}
-}
-async function refreshRoom(){
- if(!state||busy||polling||tab!=="game"||document.hidden)return;
- polling=true;dirty=false;lastPull=Date.now();const id=state.id,version=generation;
- try{const s=await api("room/"+id);if(!busy&&generation===version&&state.id===id){accept(s);if(s.rematch_room)await followRematch(s.rematch_room)}}catch(e){error(e)}finally{polling=false}
-}
-setInterval(()=>{syncSocket();if(dirty||Date.now()-lastPull>=(socket?.readyState===1?5000:1200))refreshRoom()},300);setInterval(clocks,200);
-
-(async()=>{try{tg?.ready();tg?.expand();try{tg?.disableVerticalSwipes?.()}catch(_){}const j=await api("auth",{initData:tg?.initData||""});authReady=true;ownerReady=!!j.admin;$("adminOpen").hidden=!j.admin;$("welcome").textContent=tr("Привет, ")+localizedName(j.name)+"!";const code=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get("room");let resume=null;try{resume=JSON.parse(sessionStorage.getItem("nex-resume")||"null");sessionStorage.removeItem("nex-resume")}catch(_){}if(resume){if(resume.id){try{accept(await api("room/"+resume.id))}catch(_){}}page(resume.tab==="game"&&!state?"home":(["home","game","history","profile","learn","watch"].includes(resume.tab)?resume.tab:"home"))}else if(code)join(code);else{const a=await api("active");if(a.id){accept(await api("room/"+a.id));page("game")}}}catch(e){error(e)}})();
-</script></body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#15181e" />
+    <title>NEX Chess 2.4</title>
+    <link rel="icon" href="/static/nex/mark.svg" />
+    <script>
+      if (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy) {
+        document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
+      }
+    </script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=2.4" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=2.4" />
+    <script defer src="/static/nex/icons.js?v=2.4"></script>
+    <script defer src="/static/nex/languages.js?v=2.4"></script>
+    <script defer src="/static/nex/pro.js?v=2.4"></script>
+    <script defer src="/static/nex/app.js?v=2.4"></script>
+  </head>
+  <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
+    <script>
+      try {
+        document.body.classList.toggle("light-theme", localStorage.getItem("theme") === "light");
+      } catch {}
+    </script>
+    <main>
+      <header>
+        <button id="brand">
+          <img src="/static/nex/mark.svg" width="36" height="36" alt="" />NEX Chess
+        </button>
+        <div class="headerTools">
+          <button id="adminOpen" hidden>Админ-панель</button><button id="settingsOpen">Настройки</button
+          ><button id="openProfile">Профиль</button>
+        </div>
+      </header>
+      <div id="error" class="err" role="alert"></div>
+      <section id="home">
+        <div class="home-grid">
+          <div class="preview-pane">
+            <div class="identity" id="welcome"></div>
+            <div id="homeBoard" class="board reviewboard" aria-label="Шахматная доска"></div>
+            <div class="strip">
+              <button id="leagueLink">Лиги</button><button id="historyLink">История</button>
+            </div>
+          </div>
+          <div class="play-config">
+            <button id="resumeGame" hidden>Продолжить партию</button>
+            <div class="play-card">
+              <h2>Новая партия</h2>
+              <div class="panel">
+                <div class="row">
+                  <div>
+                    <label for="time">Контроль времени</label
+                    ><select id="time">
+                      <option value="60">Bullet · 1 мин</option>
+                      <option value="180">Blitz · 3 мин</option>
+                      <option value="300" selected>Blitz · 5 мин</option>
+                      <option value="600">Rapid · 10 мин</option>
+                      <option value="900">Rapid · 15 мин</option>
+                      <option value="1800">Classical · 30 мин</option>
+                      <option value="0">Без времени</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="level">Уровень ИИ</label
+                    ><select id="level">
+                      <option value="1">1 · Новичок</option>
+                      <option value="3" selected>2 · Любитель</option>
+                      <option value="5">3 · Средний</option>
+                      <option value="8">4 · Опытный</option>
+                      <option value="12">5 · Эксперт</option>
+                      <option value="18">6 · Мастер</option>
+                      <option value="19">7 · Кошмар</option>
+                      <option value="20">8 · Непредсказуемый</option>
+                      <option value="21">9 · Невозможный</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <details class="advanced">
+                <summary>Добавление и рейтинг</summary>
+                <div class="panel">
+                  <div class="row">
+                    <div>
+                      <label for="increment">Добавление секунд</label
+                      ><select id="increment">
+                        <option value="0">+0</option>
+                        <option value="1">+1</option>
+                        <option value="2">+2</option>
+                        <option value="3">+3</option>
+                        <option value="5">+5</option>
+                        <option value="10">+10</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label for="customTime">Свой контроль, минуты</label
+                      ><input
+                        id="customTime"
+                        type="number"
+                        min="1"
+                        max="180"
+                        placeholder="По выбору выше"
+                      />
+                    </div>
+                  </div>
+                  <label
+                    ><input id="rated" type="checkbox" style="width: auto" /> Рейтинговый онлайн
+                    (Telegram)</label
+                  >
+                </div>
+              </details>
+              <div class="modes">
+                <button data-mode="match">
+                  <span class="symbol"></span><strong>Онлайн</strong><span>Поиск соперника</span></button
+                ><button data-mode="friend">
+                  <span class="symbol"></span><strong>С другом</strong
+                  ><span>Закрытая комната</span></button
+                ><button data-mode="bot">
+                  <span class="symbol"></span><strong>Компьютер</strong><span>Stockfish</span></button
+                ><button data-mode="local">
+                  <span class="symbol"></span><strong>На двоих</strong><span>Один телефон</span>
+                </button>
+              </div>
+            </div>
+            <div class="home-links">
+              <button id="openLearn">Шахматные задачи</button>
+              <details>
+                <summary>Войти по коду комнаты</summary>
+                <div class="stack">
+                  <input id="joinCode" placeholder="Код или ссылка" autocomplete="off" /><button
+                    id="join"
+                  >
+                    Присоединиться
+                  </button>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="game" hidden>
+        <div class="row">
+          <button id="leave">Главная</button><button id="flip">Перевернуть доску</button
+          ><button id="focusGame">Режим фокуса</button>
+        </div>
+        <small id="connectionLabel" role="status"></small>
+        <div class="game-layout">
+          <div class="board-column">
+            <div class="player">
+              <strong id="topName"></strong><span class="clock" id="topClock">--:--</span>
+            </div>
+            <div class="board" id="board" aria-label="Шахматная доска"></div>
+            <div class="player">
+              <strong id="bottomName"></strong><span class="clock" id="bottomClock">--:--</span>
+            </div>
+            <div id="material" class="material"></div>
+          </div>
+          <div class="game-side">
+            <div class="panel game-header">
+              <h3>NEX Chess</h3>
+              <small id="botGoal" class="muted" hidden></small>
+              <div id="status" class="status" aria-live="polite"></div>
+            </div>
+            <div id="autoControls" class="panel" hidden>
+              <strong>Автоигра · Bot vs Bot</strong>
+              <div class="row"><button id="autoPause">Продолжить</button></div>
+            </div>
+            <div id="invitePanel" class="panel" hidden>
+              <h3>Ожидание соперника</h3>
+              <p class="muted">Отправь другу код или приглашение.</p>
+              <input id="roomCode" readonly />
+              <div class="row" style="margin-top: 8px">
+                <button id="copy">Копировать</button
+                ><button class="primary" id="share">Поделиться</button>
+              </div>
+            </div>
+            <div class="panel" id="movePanel">
+              <h3>Ходы</h3>
+              <div id="moves" class="moves"></div>
+            </div>
+            <div id="watchConsent" class="panel" hidden>
+              <label
+                ><input type="checkbox" id="allowWatch" style="width: auto" /> Разрешить зрителей в этой
+                партии</label
+              ><small id="watchInfo"></small>
+            </div>
+            <div id="reviewControls" class="stack" hidden>
+              <button id="reviewGame">Обзор партии / PGN</button>
+            </div>
+            <div id="negotiation" class="panel stack" hidden></div>
+            <button id="claimDraw" hidden style="width: 100%">Требовать ничью по правилам</button
+            ><button id="resign" style="width: 100%">Сдаться / завершить</button>
+          </div>
+        </div>
+      </section>
+      <section id="history" hidden>
+        <h2>История партий</h2>
+        <div class="panel stack">
+          <input id="historySearch" placeholder="Поиск по игроку" />
+          <div class="row">
+            <select id="historyMode">
+              <option value="">Все режимы</option>
+              <option value="match">Онлайн</option>
+              <option value="friend">С другом</option>
+              <option value="bot">Компьютер</option>
+              <option value="local">На двоих</option></select
+            ><select id="historyResult">
+              <option value="">Все результаты</option>
+              <option value="done">Завершённые</option>
+              <option value="active">Активные</option>
+              <option value="1-0">Белые победили</option>
+              <option value="0-1">Чёрные победили</option>
+              <option value="1/2-1/2">Ничья</option>
+              <option value="aborted">Отменённые</option>
+            </select>
+          </div>
+          <label><input id="historyFavorites" type="checkbox" style="width: auto" /> Избранное</label>
+        </div>
+        <div id="historyList" class="stack"></div>
+      </section>
+      <section id="profile" hidden>
+        <h2>Профиль</h2>
+        <div id="profileBody"></div>
+        <div class="panel">
+          <h3 id="leagueHeading">Лиги NEX Chess</h3>
+          <div id="leagueBody"></div>
+        </div>
+        <div class="panel">
+          <h3>Рейтинг Elo</h3>
+          <div id="ratingBody"></div>
+          <label for="ratingCat">Таблица лидеров</label
+          ><select id="ratingCat">
+            <option value="bullet">bullet</option>
+            <option value="blitz" selected>blitz</option>
+            <option value="rapid">rapid</option>
+            <option value="classical">classical</option></select
+          ><label><input id="friendsOnly" type="checkbox" style="width: auto" /> Только друзья</label>
+          <div id="leaderBody" class="rankings"></div>
+        </div>
+        <div class="panel">
+          <h3>Друзья</h3>
+          <label for="friendCode">Код друга</label>
+          <div class="stack">
+            <input id="friendCode" placeholder="Введи приватный код" autocomplete="off" /><button
+              id="addFriend"
+            >
+              Отправить заявку
+            </button>
+          </div>
+          <div id="friendList"></div>
+        </div>
+      </section>
+      <section id="learn" hidden>
+        <div class="strip">
+          <h2>Задачи</h2>
+          <button id="puzzleMode">Обновить</button>
+        </div>
+        <div id="puzzleProgress"></div>
+        <div class="panel">
+          <h3>Испытания</h3>
+          <div class="row">
+            <button id="rush3">Rush · 3 мин</button><button id="rush5">Rush · 5 мин</button
+            ><button id="survival">Survival</button>
+          </div>
+          <p id="runRecords" class="muted"></p>
+          <div id="runStatus" hidden>
+            <strong id="runScore"></strong>
+            <p id="runFeedback" role="status"></p>
+            <button id="endRun">Завершить испытание</button>
+          </div>
+        </div>
+        <div id="lessonList"></div>
+        <div id="lessonArea" class="panel" hidden>
+          <h3 id="lessonTitle"></h3>
+          <p id="lessonDescription" class="muted"></p>
+          <p id="lessonTask"></p>
+          <div class="board lessonboard" id="lessonBoard" aria-label="Шахматная доска"></div>
+          <p id="lessonMessage" role="status"></p>
+          <button id="lessonHint" style="width: 100%">Подсказка</button
+          ><button id="lessonBack" style="width: 100%">К списку задач</button>
+        </div>
+      </section>
+      <section id="watch" hidden>
+        <h2>Трансляции</h2>
+        <button id="refreshWatch">Обновить список</button>
+        <div id="watchList"></div>
+        <div id="watchArea" class="panel" hidden>
+          <h3 id="watchNames"></h3>
+          <div id="watchBoard" class="board reviewboard"></div>
+          <p id="watchClocks"></p>
+          <button id="closeWatch">К списку партий</button>
+        </div>
+      </section>
+      <dialog id="reviewDialog">
+        <div class="strip">
+          <h3>Обзор партии</h3>
+          <button id="reviewX">Закрыть</button>
+        </div>
+        <div id="reviewBoard" class="board reviewboard"></div>
+        <div id="reviewLabel"></div>
+        <div class="row">
+          <button id="reviewPrev">←</button><button id="reviewNext">→</button
+          ><button id="reviewAuto">Воспроизвести</button>
+        </div>
+        <div class="panel">
+          <h3>Анализ Stockfish</h3>
+          <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
+          <button id="analyzeMove" style="width: 100%">Анализировать ход</button>
+          <div id="analysisChart"></div>
+          <button id="retryError" hidden>Исправить ошибку</button>
+          <div id="retryArea" hidden>
+            <div id="retryBoard" class="board reviewboard"></div>
+            <p id="retryMessage" role="status"></p>
+            <button id="closeRetry">Вернуться к анализу</button>
+          </div>
+        </div>
+        <textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea
+        ><button id="copyPgn">Копировать PGN</button><button id="downloadPgn">Скачать PGN</button
+        ><button id="copyFen">Копировать FEN</button><button id="closeReview">Закрыть</button>
+      </dialog>
+      <dialog id="settingsDialog">
+        <h3>Настройки интерфейса</h3>
+        <div class="preferences">
+          <select id="languageSelect" aria-label="Language" style="width: auto">
+            <option value="ru">Русский</option>
+            <option value="en">English</option>
+            <option value="uz">O‘zbekcha</option></select
+          ><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button
+          ><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button
+          ><button id="fullScreen">На весь экран</button>
+        </div>
+        <div id="settingsOptions" class="stack"></div>
+        <label for="animationSpeed">Скорость анимации</label
+        ><select id="animationSpeed">
+          <option value="fast">Быстрая</option>
+          <option value="normal">Обычная</option>
+          <option value="smooth">Плавная</option></select
+        ><button id="settingsClose" style="width: 100%; margin-top: 12px">Закрыть</button>
+      </dialog>
+      <dialog id="adminDialog" class="admin-dialog">
+        <div class="row">
+          <h2>NEX Control Center</h2>
+          <button id="adminClose">Закрыть</button>
+        </div>
+        <p id="adminStatus" role="status"></p>
+        <div id="systemStatus"></div>
+        <button id="adminRefresh">Обновить</button>
+        <div id="adminMetrics" class="admin-metrics"></div>
+        <div class="panel stack">
+          <h3>Автоигра</h3>
+          <small>Bot vs Bot · Private · Unrated</small><label for="autoLevel">Уровень ИИ</label
+          ><select id="autoLevel">
+            <option value="1">1</option>
+            <option value="3" selected>2</option>
+            <option value="5">3</option>
+            <option value="8">4</option>
+            <option value="12">5</option>
+            <option value="18">6</option>
+            <option value="19">7</option>
+            <option value="20">8</option>
+            <option value="21">9</option></select
+          ><button id="autoStart" class="primary">Начать автоигру</button>
+        </div>
+        <div class="panel stack">
+          <h3>Отчёты</h3>
+          <select id="adminGroup" aria-label="Категория"></select
+          ><select id="adminReport"></select
+          ><input id="adminSearch" placeholder="Поиск" />
+          <div class="row">
+            <button id="adminLoad">Открыть</button><button id="adminExport">CSV (до 1000 строк)</button>
+          </div>
+          <div class="row">
+            <button id="adminPrev">←</button><span id="adminPage"></span
+            ><button id="adminNext">→</button>
+          </div>
+          <div id="adminTable" class="admin-table"></div>
+        </div>
+        <div class="panel stack">
+          <h3>Управление</h3>
+          <select id="adminAction"></select
+          ><input id="adminTarget" placeholder="ID / ключ" /><input
+            id="adminReason"
+            maxlength="300"
+            placeholder="Причина действия"
+          /><button id="adminExecute">Выполнить с подтверждением</button>
+          <p id="adminSwitches"></p>
+        </div>
+      </dialog>
+    </main>
+    <nav aria-label="Навигация">
+      <button data-tab="home" class="active">Главная</button
+      ><button data-tab="game" hidden>Партия</button><button data-tab="history">История</button
+      ><button data-tab="profile">Профиль</button><button data-tab="learn">Задачи</button
+      ><button data-tab="watch">Смотреть</button>
+    </nav>
+    <dialog id="resultDialog" aria-labelledby="outcome">
+      <button id="resultClose" aria-label="Закрыть"></button>
+      <div id="celebrate" aria-hidden="true"></div>
+      <h2 id="outcome"></h2>
+      <p id="ending"></p>
+      <div id="duo"></div>
+      <div id="facts"></div>
+      <div class="result-actions">
+        <button id="resultRematch">Реванш</button>
+        <button id="resultNew" class="primary">Новая партия</button>
+        <button id="resultAnalysis">Анализ партии</button>
+        <button id="resultSave">Сохранить PGN</button>
+      </div>
+      <button id="resultHome">На главную</button>
+    </dialog>
+    <dialog id="friendDialog" aria-label="Профиль">
+      <form method="dialog"><button>Закрыть</button></form>
+      <div id="friendView"></div>
+    </dialog>
+    <dialog id="quick">
+      <h3 id="quickTitle"></h3>
+      <div class="stack">
+        <button id="quickBot" class="primary">Компьютер</button><button id="quickLocal">На двоих</button
+        ><button id="quickCancel">Отмена</button>
+      </div>
+    </dialog>
+    <dialog id="promote">
+      <h3>Превращение пешки</h3>
+      <div class="promotion" id="promotionOptions"></div>
+      <button id="cancelPromotion" style="margin-top: 12px; width: 100%">Отмена</button>
+    </dialog>
+  </body>
+</html>

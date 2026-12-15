@@ -120,7 +120,6 @@ class ChessTests(TestCase):
 
     def test_challenge_duplicate_and_three_errors(self):
         import chess
-        from .models import PuzzleRun
         from .play_modes import catalog
         j=self.post("challenges/start",{"mode":"survival"}).json()
         path="challenges/"+j["id"]+"/move"
@@ -160,7 +159,7 @@ class ChessTests(TestCase):
     def test_league_points_and_promotion(self):
         from .models import Profile,Room,LeagueWeek
         from .competition import settle
-        from .play_modes import monday,week_for
+        from .play_modes import monday
         from datetime import timedelta
         a=Profile.objects.create(player="tg:901",name="A")
         b=Profile.objects.create(player="tg:902",name="B")
@@ -263,7 +262,7 @@ class ChessTests(TestCase):
         finally:close_bot()
 
     def test_study_hints_do_not_complete_tasks(self):
-        from .models import Profile, PuzzleResult
+        from .models import PuzzleResult
         from .competition import puzzles
         key,fen,solution=puzzles()[0]
         response=self.client.get("/api/puzzles/"+key+"/hint")
@@ -294,7 +293,7 @@ class ChessTests(TestCase):
 
     def test_strategy_pawn_and_development(self):
         import chess
-        from .bot_strategy import move_features,features
+        from .bot_strategy import move_features
         b=chess.Board()
         self.assertGreater(move_features(b,chess.Move.from_uci("g1f3"))["development"],0)
         self.assertGreater(move_features(b,chess.Move.from_uci("e2e4"))["center"],0)
@@ -346,7 +345,7 @@ class ChessTests(TestCase):
 
     def test_admin_actions_audit_and_guards(self):
         from django.core.cache import cache
-        from .models import AdminAudit,Profile,Moderation
+        from .models import AdminAudit,Moderation
         client=self.owner_client()
         uid=self.client.session["player"]
         def act(key,target=""):

@@ -1,0 +1,299 @@
+.board {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.sq {
+  position: relative;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: clamp(22px, 9vw, 48px);
+  line-height: 1;
+  font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols 2", serif;
+  font-weight: normal;
+}
+.sq.light {
+  background: var(--light);
+}
+.sq.dark {
+  background: var(--dark);
+}
+.sq.selected {
+  box-shadow: inset 0 0 0 4px #f3d14f;
+}
+.sq.last {
+  background: #bfca64;
+}
+.sq.checked {
+  background: #df6860;
+}
+.sq.whitepiece {
+  color: #fff;
+  text-shadow:
+    0 1px 2px #000,
+    1px 0 #222,
+    -1px 0 #222,
+    0 -1px #222;
+}
+.sq.blackpiece {
+  color: #182018;
+  text-shadow: 0 1px 1px #ffffff77;
+}
+.sq.target:after {
+  content: "";
+  width: 25%;
+  height: 25%;
+  background: #203a3377;
+  border-radius: 50%;
+  position: absolute;
+}
+.sq.capture:after {
+  width: 90%;
+  height: 90%;
+  background: transparent;
+  border: 4px solid #203a3388;
+}
+.coord {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  color: #30402f;
+  font: 600 10px system-ui;
+}
+.file {
+  left: auto;
+  right: 3px;
+  top: auto;
+  bottom: 2px;
+}
+/* Square geometry is independent of the viewport and piece content. */
+main {
+  width: 100%;
+  min-width: 0;
+}
+header > * {
+  min-width: 0;
+}
+.player strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clock {
+  flex-shrink: 0;
+}
+.board {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1/1;
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  overflow: hidden;
+  contain: layout paint;
+}
+.sq {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: auto;
+  display: block;
+  overflow: hidden;
+  border: 0;
+  box-shadow: none;
+}
+.sq.selected {
+  background: #e2d263;
+  box-shadow: inset 0 0 0 3px #f5e88d;
+}
+.sq.target:after {
+  inset: 0;
+  margin: auto;
+  width: 27%;
+  height: 27%;
+  background: #162d224d;
+  pointer-events: none;
+  z-index: 2;
+}
+.sq.capture:after {
+  width: 100%;
+  height: 100%;
+  border: clamp(3px, 1vw, 5px) solid #243b2e88;
+  background: transparent;
+  box-sizing: border-box;
+}
+.sq:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+.coord {
+  z-index: 1;
+  font-size: clamp(7px, 2.1vw, 11px);
+  pointer-events: none;
+}
+.pieces {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.piece {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.piece svg {
+  display: block;
+  width: 94%;
+  height: 94%;
+  overflow: hidden;
+  filter: drop-shadow(0 1px 1px #0004);
+}
+@media (prefers-reduced-motion: reduce) {
+  .piece {
+    animation: none !important;
+  }
+}
+
+.sq.premove {
+  background: #c77c70 !important;
+}
+.row > * {
+  overflow-wrap: anywhere;
+}
+.preferences button {
+  min-width: 0;
+}
+.sq.checked {
+  background: #df6860;
+}
+.sq.premove {
+  background: #c77c70 !important;
+}
+nav button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+  main {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .panel {
+    padding: 11px;
+  }
+  .row {
+    gap: 6px;
+  }
+  nav {
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+  nav button {
+    font-size: 10px;
+    padding: 5px 1px;
+  }
+  .preferences {
+    gap: 4px;
+  }
+}
+.board,
+.board .sq {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.board .pieces,
+.board .pieces *,
+.board .coord {
+  pointer-events: none;
+}
+#game:not([hidden]) {
+  animation: none;
+}
+.board .piece.dragging {
+  z-index: 10 !important;
+  will-change: transform;
+  filter: drop-shadow(0 5px 4px #0005);
+}
+.board .sq.drag-hover {
+  box-shadow: inset 0 0 0 3px #ffffff99;
+}
+.board .sq.drag-hover.target {
+  box-shadow: inset 0 0 0 4px #f3da6e;
+}
+/* Dedicated compositor layer: no per-frame layout, shadows, or grid updates. */
+#board .pieces {
+  contain: layout paint;
+  isolation: isolate;
+}
+#board .piece {
+  left: 0;
+  top: 0;
+  transition: none;
+  backface-visibility: hidden;
+}
+#board .piece svg {
+  filter: none;
+}
+#board .piece.dragging {
+  filter: none;
+  will-change: transform;
+  z-index: 12 !important;
+}
+#board .piece.moving {
+  will-change: transform;
+}
+#board .sq.drag-hover {
+  box-shadow: inset 0 0 0 3px #ffffffaa;
+}
+.no-coords #board .coord,
+.no-hints #board .sq.target:after {
+  display: none;
+}
+.no-last #board .sq.last:not(.selected) {
+  background: var(--light);
+}
+.no-last #board .sq.dark.last:not(.selected) {
+  background: var(--dark);
+}
+.no-check #board .sq.checked:not(.selected) {
+  background: var(--light);
+}
+.no-check #board .sq.dark.checked:not(.selected) {
+  background: var(--dark);
+}
+.no-check #board .sq.checked.last:not(.selected) {
+  background: #bfca64;
+}
+.no-material #material,
+.no-moves #movePanel {
+  display: none;
+}
+.contrast-board #board {
+  --light: #f8f8f8;
+  --dark: #4d6176;
+}
+.no-last #board .sq.checked:not(.selected) {
+  background: #df6860;
+}
+.no-check.no-last #board .sq.light.checked:not(.selected) {
+  background: var(--light);
+}
+.no-check.no-last #board .sq.dark.checked:not(.selected) {
+  background: var(--dark);
+}
