@@ -55,6 +55,23 @@ L = "id profile_id week tier points"
 from .models import PremiumOrder
 
 REPORTS = {
+
+    "creator-demos": report_spec("Демонстрации создателя",Room,G,{"mode":"demo"},"-created",("white_name","black_name")),
+    "creator-training": report_spec("Партии с разрешением тренера",Room,G,{"coach_allowed":True},"-created",("white_name","black_name")),
+    "creator-win-tests": report_spec("Тесты победы",Room,G,{"ending":"creator_test"},"-created"),
+    "checkmates": report_spec("Мат",Room,G,{"ending":"checkmate"},"-created",("white_name","black_name")),
+    "timeouts": report_spec("Истечение времени",Room,G,{"ending":"timeout"},"-created",("white_name","black_name")),
+    "resignations": report_spec("Сдача",Room,G,{"ending":"resign"},"-created",("white_name","black_name")),
+    "white-wins": report_spec("Победы белых",Room,G,{"result":"1-0"},"-created",("white_name","black_name")),
+    "black-wins": report_spec("Победы чёрных",Room,G,{"result":"0-1"},"-created",("white_name","black_name")),
+    "premium-pending": report_spec("Неоплаченные счета",PremiumOrder,"id player days stars created",{"paid_at__isnull":True},"-created",("player",)),
+    "premium-refunds": report_spec("Возвраты Stars",PremiumOrder,"id player days stars paid_at refunded_at",{"stars__gt":0,"refunded_at__isnull":False},"-refunded_at",("player",)),
+    **{"premium-"+str(d)+"d":report_spec("Оплаченные "+str(d)+" дней",PremiumOrder,"id player days stars paid_at",{"days":d,"stars__gt":0,"paid_at__isnull":False,"refunded_at__isnull":True},"-paid_at",("player",)) for d in (7,30,90,365)},
+    "creator-hint-log": report_spec("Использование подсказок",AdminAudit,"id actor target created",{"action":"coach-hint"},"-created",("target",)),
+    "coach-consents": report_spec("Согласия на тренировку",AdminAudit,"id actor target created details",{"action":"coach-consent"},"-created",("actor","target")),
+    "premium-refund-log": report_spec("Журнал возвратов",AdminAudit,"id actor target reason created",{"action":"premium-refund"},"-created",("target",)),
+    "bot-reconnect-log": report_spec("Переподключения бота",AdminAudit,"id actor target created details",{"action":"bot-reconnect"},"-created"),
+
     "premium-payments": report_spec("Premium: платежи", PremiumOrder, "id player days stars created paid_at refunded_at", {"stars__gt": 0, "paid_at__isnull": False}, "-paid_at", ("player",)),
     "premium-grants": report_spec("Premium: выдачи", PremiumOrder, "id player days created paid_at refunded_at", {"stars": 0}, "-created", ("player",)),
     "users": report_spec(
@@ -258,7 +275,11 @@ REPORTS = {
         search=("action", "target", "reason"),
     ),
 }
+EXTRA_SWITCHES=("friend-requests","friend-joins","guest-signup","owner-coach")
 ACTIONS = {
+    **{"premium-grant-"+str(d):("Выдать Premium на "+str(d)+" дней","player") for d in (7,90,365)},
+    "premium-revoke-grant":("Отменить бесплатную выдачу Premium","room"),
+    **{verb+"-"+k:(("Включить " if verb=="enable" else "Отключить ")+k,"none") for k in EXTRA_SWITCHES for verb in ("enable","disable")},
     "premium-grant": ("Выдать Premium на 30 дней", "player"),
     "premium-sales-on": ("Разрешить продажи Premium", "none"),
     "premium-sales-off": ("Остановить продажи Premium", "none"),
@@ -292,7 +313,7 @@ def catalog(request):
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
         cursor.fetchone()
-    status = {key: True for key in SWITCHES}
+    status = {key: True for key in (*SWITCHES,*EXTRA_SWITCHES)}
     status["premium-sales"]=False
     status.update(dict(AdminSwitch.objects.values_list("key", "enabled")))
     import os
@@ -304,7 +325,7 @@ def catalog(request):
     return JsonResponse(
         {
             "system": {
-                "version": "2.5",
+                "version": "2.5.1",
                 "database": connection.vendor,
                 "engine": os.access(
                     os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), os.X_OK
@@ -431,14 +452,20 @@ def execute(key, target):
         enabled=key.endswith("-on")
         AdminSwitch.objects.update_or_create(pk="premium-sales",defaults={"enabled":enabled})
         return {"enabled":enabled}
-    if key == "premium-grant":
+    if key == "premium-revoke-grant":
+        row=PremiumOrder.objects.select_for_update().filter(pk=uuid.UUID(target),stars=0,paid_at__isnull=False,refunded_at__isnull=True).first()
+        check(row is not None,"Free grant not found")
+        row.refunded_at=timezone.now();row.save(update_fields=["refunded_at"])
+        return {"revoked":True}
+    if key in ("premium-grant","premium-grant-7","premium-grant-90","premium-grant-365"):
+        days=30 if key=="premium-grant" else int(key.rsplit("-",1)[1])
         p=Profile.objects.select_for_update().filter(pk=target).first()
         check(p is not None and target.startswith("tg:"), "Telegram user not found")
-        row=PremiumOrder.objects.create(player=target,days=30,stars=0,paid_at=timezone.now())
-        return {"order":str(row.pk),"days":30,"stars":0}
+        row=PremiumOrder.objects.create(player=target,days=days,stars=0,paid_at=timezone.now())
+        return {"order":str(row.pk),"days":days,"stars":0}
     if key.startswith(("enable-", "disable-")):
         verb, mode = key.split("-", 1)
-        check(mode in SWITCHES, "Unknown switch")
+        check(mode in (*SWITCHES,*EXTRA_SWITCHES), "Unknown switch")
         row, _ = AdminSwitch.objects.select_for_update().get_or_create(pk=mode)
         old = row.enabled
         row.enabled = verb == "enable"

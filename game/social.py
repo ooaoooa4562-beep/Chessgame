@@ -77,7 +77,9 @@ def public(p, own=False):
         "rating": max(800, *ratings.values()),
     }
     from .premium import active
+    from .admin_access import OWNER
     data = {
+        "creator": p.pk==OWNER,
         "premium": active(p.pk),
         "avatar": p.avatar,
         "streak": streak,
@@ -151,6 +153,8 @@ def friend_profile(request, pk):
 
 @require_POST
 def friend_request(request):
+    from .admin_access import switch_enabled
+    if not switch_enabled("friend-requests"):return err("New friend requests disabled",503)
     p = me(request)
     if not p:
         return err("Сначала войдите", 401)

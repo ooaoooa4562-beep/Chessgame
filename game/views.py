@@ -116,7 +116,7 @@ def health(request):
     return JsonResponse(
         {
             "ok": True,
-            "version": "2.5",
+            "version": "2.5.1",
             "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
         }
     )
@@ -178,6 +178,7 @@ def auth(request):
         ):
             return err("Telegram: проверка подписи не пройдена", 403)
     elif not request.session.get("player"):
+        if not switch_enabled("guest-signup"):return err("New guest accounts disabled",503)
         request.session["player"] = "guest:" + uuid.uuid4().hex
         request.session["name"] = "Гость"
     if blocked(request.session.get("player", "")):
@@ -354,6 +355,8 @@ def payload(r, uid):
         "last": r.moves[-1] if r.moves else "",
         "check": check,
         "result": r.result,
+        "coach_allowed":r.coach_allowed,
+        "coach_invite":r.mode=="friend" and not r.rated and bool(r.black) and "tg:8261666607" in (r.white,r.black) and uid!="tg:8261666607" and uid in (r.white,r.black),
         "watch_allowed": r.watch_white if uid == r.white else r.watch_black,
         "watch_public": r.watch_white and r.watch_black and not r.rated,
         "white_ms": w,
@@ -521,6 +524,8 @@ def join(request):
             return err("Комната не найдена", 404)
         if uid in (r.white, r.black):
             return JsonResponse(payload(r, uid))
+        if not switch_enabled("friend-joins"):return err("New friend joins disabled",503)
+        if blocked(r.white):return err("Account restricted",403)
         if r.black or r.result or r.rated:
             return err("Комната уже занята или рейтинговая", 409)
         r.black = uid

@@ -10,6 +10,7 @@ let resultToken = 0,
 const presented = new Set();
 const modeText = { friend: "С другом", bot: "Компьютер", match: "Онлайн", local: "На двоих" };
 const reasonText = {
+  creator_test:"Тестовая победа (без статистики)",
   checkmate: "Мат",
   stalemate: "Пат",
   resign: "Сдача",

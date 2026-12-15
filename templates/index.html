@@ -4,19 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#15181e" />
-    <title>NEX Chess 2.5</title>
+    <title>NEX Chess 2.5.1</title>
     <link rel="icon" href="/static/nex/mark.svg" />
     <script>
       if (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
-    <link rel="stylesheet" href="/static/nex/board.css?v=2.5" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5" />
-    <script defer src="/static/nex/icons.js?v=2.5"></script>
-    <script defer src="/static/nex/languages.js?v=2.5"></script>
-    <script defer src="/static/nex/pro.js?v=2.5"></script>
-    <script defer src="/static/nex/app.js?v=2.5"></script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=2.5.1" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.1" />
+    <script defer src="/static/nex/icons.js?v=2.5.1"></script>
+    <script defer src="/static/nex/languages.js?v=2.5.1"></script>
+    <script defer src="/static/nex/pro.js?v=2.5.1"></script>
+    <script defer src="/static/nex/app.js?v=2.5.1"></script>
   </head>
   <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -162,6 +162,7 @@
               <small id="botGoal" class="muted" hidden></small>
               <div id="status" class="status" aria-live="polite"></div>
             </div>
+            <div id="creatorControls" class="panel stack" hidden><strong>NEX Creator</strong><button id="creatorHint">Подсказка</button><button id="creatorWin">Автоматическая победа (демо)</button><small id="creatorFeedback" role="status"></small></div><div id="coachConsent" class="panel" hidden><label><input type="checkbox" id="coachAllow"> Разрешить создателю подсказки Stockfish в этой тренировочной партии</label><small>Подсказки разрешены только с твоего согласия. Без рейтинга.</small></div>
             <div id="autoControls" class="panel" hidden>
               <strong>Автоигра · Bot vs Bot</strong>
               <div class="row"><button id="autoPause">Продолжить</button></div>
@@ -345,7 +346,7 @@
         </div>
         <p id="adminStatus" role="status"></p>
         <div id="systemStatus"></div>
-        <button id="adminRefresh">Обновить</button>
+        <button id="adminRefresh">Обновить</button><button id="botReconnect">Переподключить Telegram</button><p id="botDiagnostics" role="status"></p>
         <div id="adminMetrics" class="admin-metrics"></div>
         <div class="panel stack">
           <h3>Автоигра</h3>

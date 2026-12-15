@@ -1,4 +1,12 @@
 const LEX = {
+  "Автоматическая победа (демо)": ["Automatic win (demo)","Avtomatik g‘alaba (demo)"],
+  "Подсказка": ["Hint","Maslahat"],
+  "Нужно согласие соперника": ["Opponent consent required","Raqib roziligi kerak"],
+  "Завершить как тестовую победу? Она не учитывается в статистике.": ["Finish as a test win? It does not count in statistics.","Sinov g‘alabasi sifatida tugatilsinmi? Statistikaga kirmaydi."],
+  "Тестовая победа (без статистики)": ["Test win (not counted)","Sinov g‘alabasi (hisoblanmaydi)"],
+  "Переподключить Telegram": ["Reconnect Telegram","Telegramni qayta ulash"],
+  "Разрешить создателю подсказки Stockfish в этой тренировочной партии": ["Allow creator to use Stockfish hints in this practice game","Mashg‘ulotda yaratuvchiga Stockfish maslahatlariga ruxsat berish"],
+  "Подсказки разрешены только с твоего согласия. Без рейтинга.": ["Hints require your consent. Unrated.","Maslahatlar roziligingiz bilan. Reytingsiz."],
   "Premium required": ["Premium required","Premium talab qilinadi"],
   "Deep analysis limit: 6 new moves/min": ["Deep analysis limit: 6 new moves/min","Chuqur tahlil: daqiqasiga 6 yangi yurish"],
   "Не удалось подключиться к Telegram.": ["Could not connect to Telegram.", "Telegramga ulanib bo‘lmadi."],

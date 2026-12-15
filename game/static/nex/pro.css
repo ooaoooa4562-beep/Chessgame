@@ -1545,3 +1545,5 @@ body:not(.no-check) #board .sq.checked {
 .fav[aria-pressed="true"] svg {
   fill: currentColor;
 }
+
+.creator-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.creator-badges strong{font-size:12px;padding:5px 8px;border:1px solid #b99855;border-radius:5px;color:#d5b66e}.light-theme .creator-badges strong{color:#765617}#coachAllow{width:auto}#creatorFeedback,#botDiagnostics{overflow-wrap:anywhere}

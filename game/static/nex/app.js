@@ -108,6 +108,7 @@ function accept(s) {
   if (s.mode !== "demo" || s.result) stopAuto();
   const previous = state,
     same = previous?.id === s.id;
+  if(!same||previous.moves.length!==s.moves.length||s.result||previous.coach_allowed!==s.coach_allowed){$("creatorFeedback").textContent="";clearHintMarks()}
   if (!same && $("resultDialog").open) $("resultDialog").close();
   if (same && (previous.moves.length > s.moves.length || (previous.result && !s.result))) return;
   const predicted = preview;
@@ -593,6 +594,8 @@ function render() {
     state.rematch_room,
     state.watch_allowed,
     state.watch_public,
+    state.coach_allowed,
+    state.coach_invite,
     flipped,
     busy,
     preview?.move,
@@ -887,7 +890,7 @@ function renderNegotiation() {
 function profileView(p, own) {
   const box = node("div", undefined, "panel");
   box.append(profileDetail(p, own));
-  if(p.premium||(own&&premiumActive()))box.prepend(node("strong","⭐ NEX Premium","premium-label"));
+  if(p.creator){const badges=node("div",undefined,"creator-badges");badges.append(node("strong","♛ NEX Creator"),node("strong","◆ Founder"),node("strong","⭐ Lifetime Premium"));box.prepend(badges)}else if(p.premium||(own&&premiumActive()))box.prepend(node("strong","⭐ NEX Premium","premium-label"));
   const medals = node("details");
   if (own) {
     const code = node("input");
@@ -1119,7 +1122,7 @@ function savePref(key, value) {
   } catch (e) {}
 }
 let premiumState = {active:false,expires:null};
-function premiumActive(){return !!premiumState.active && Date.parse(premiumState.expires)>Date.now()}
+function premiumActive(){return !!premiumState.active && (premiumState.creator===true||Date.parse(premiumState.expires)>Date.now())}
 const premiumThemes=["midnight","ruby","ocean","gold"];
 function updatePrefs() {
   document.body.classList.toggle("light-theme", pref("theme", "dark") === "light");
@@ -1384,6 +1387,7 @@ document.addEventListener("pointerup", (e) => {
 function renderExtras() {
   if (!state) return;
   updateAutoControls();
+  updateCreatorControls();
   const goal = $("botGoal"),
     labels = {
       forks: "Вилка",
@@ -2706,7 +2710,7 @@ async function refreshPremium(){
  try{
   const data=await api("premium");premiumState=data;premiumBot=data.bot;
   $("premiumOpen").textContent=premiumActive()?"⭐ NEX Premium":"Premium ⭐";
-  $("premiumStatus").textContent=(premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive"))+(data.sales?"":" · "+premiumText("closed"));
+  $("premiumStatus").textContent=(data.creator?"♛ NEX Creator · Lifetime Premium":premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive"))+(data.sales?"":" · "+premiumText("closed"));
   updatePrefs();
  }catch(e){$("premiumStatus").textContent=e.message}
 }
@@ -2732,3 +2736,48 @@ $("deepAnalyze").onclick=async()=>{
  finally{analysisBusy=false;showAnalysis();if(reviewRoom===id&&reviewIndex===i){if(failure)$("analysisStatus").textContent=failure;else if(result)$("analysisStatus").textContent=premiumText("deep")+" · "+tr(result.classification)+tr(" · лучший: ")+result.best+tr(" · точность хода ")+result.accuracy+tr("% · глубина ")+result.depth+" · PV: "+(result.pv||[]).join(" ")}}
 };
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&authReady)refreshPremium()});
+
+let creatorBusy=false,creatorHintSquares=[];
+function clearHintMarks(){creatorHintSquares=[];document.querySelectorAll(".creator-hint-square").forEach(el=>el.classList.remove("creator-hint-square"))}
+function updateCreatorControls(){
+ const valid=!!state&&!state.result&&!state.waiting&&!state.rated;
+ const bot=valid&&state.mode==="bot"&&state.color==="white";
+ const friend=valid&&state.mode==="friend";
+ $("creatorControls").hidden=!(ownerReady&&(bot||friend));
+ $("creatorWin").hidden=!bot;
+ $("creatorWin").disabled=busy||creatorBusy;
+ $("creatorHint").disabled=busy||creatorBusy||!state?.can_move||(!bot&&!state?.coach_allowed);
+ $("coachConsent").hidden=!(valid&&state.coach_invite);
+ $("coachAllow").checked=!!state?.coach_allowed;
+ if(ownerReady&&friend&&!state.coach_allowed)$("creatorFeedback").textContent=tr("Нужно согласие соперника");
+}
+$("creatorHint").onclick=async()=>{
+ if(!ownerReady||creatorBusy||busy||!state?.can_move)return;
+ const id=state.id,ply=state.moves.length;
+ creatorBusy=true;updateCreatorControls();
+ try{
+  const j=await api("admin/room/"+id+"/hint",{ply});
+  if(state?.id!==id||state.moves.length!==ply||!state.can_move)return;
+  clearHintMarks();selected=j.move.slice(0,2);drawBoard();
+  $("creatorFeedback").textContent=tr("Подсказка")+" · "+j.san+" ("+j.move+")";
+ }catch(e){$("creatorFeedback").textContent=e.message}
+ finally{creatorBusy=false;if(state)updateCreatorControls()}
+};
+$("creatorWin").onclick=()=>{
+ if(!ownerReady||creatorBusy||busy||state?.mode!=="bot"||state.result)return;
+ if(!confirm(tr("Завершить как тестовую победу? Она не учитывается в статистике.")))return;
+ const id=state.id;action(async()=>{const j=await api("admin/room/"+id+"/win-test",{confirm:true});if(state?.id===id)accept(j)});
+};
+$("coachAllow").onchange=async()=>{
+ if(!state?.coach_invite||state.result)return;
+ const id=state.id;
+ try{await api("room/"+id+"/coach/consent",{allowed:$("coachAllow").checked});if(state?.id===id)accept(await api("room/"+id))}
+ catch(e){error(e);$("coachAllow").checked=!!state?.coach_allowed}
+};
+$("botReconnect").onclick=async()=>{
+ if(!ownerReady)return;
+ $("botReconnect").disabled=true;
+ try{const j=await api("admin/bot/reconnect",{});$("botDiagnostics").textContent=j.message+" · @"+(j.bot||"")+" · pending "+(j.pending??0)}
+ catch(e){$("botDiagnostics").textContent=e.message}
+ finally{$("botReconnect").disabled=false}
+};

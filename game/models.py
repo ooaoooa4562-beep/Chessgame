@@ -21,6 +21,7 @@ class Room(models.Model):
     result = models.CharField(max_length=40, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
+    coach_allowed = models.BooleanField(default=False, db_default=False)
     watch_white = models.BooleanField(default=False)
     watch_black = models.BooleanField(default=False)
     rated = models.BooleanField(default=False)

@@ -7,6 +7,9 @@ import os
 import uuid
 from datetime import timedelta
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import re
+import socket
 
 from django.conf import settings
 from django.db import transaction, IntegrityError
@@ -35,12 +38,14 @@ def expires(uid):
     return end
 
 def active(uid):
+    if uid==OWNER:return True
     end = expires(uid)
     return bool(end and end > timezone.now())
 
 def status(uid):
+    if uid==OWNER:return {"active":True,"expires":None,"creator":True}
     end = expires(uid)
-    return {"active": bool(end and end > timezone.now()), "expires": end.isoformat() if end else None}
+    return {"active": bool(end and end > timezone.now()), "expires": end.isoformat() if end else None,"creator":False}
 
 def webhook_secret():
     return hmac.new(settings.SECRET_KEY.encode(), b"nex-premium-webhook-v1", hashlib.sha256).hexdigest()
@@ -49,41 +54,62 @@ class TelegramError(Exception):
     pass
 
 def bot(method, **data):
-    token = os.getenv("BOT_TOKEN", "")
-    if not token:
-        raise TelegramError("Bot not configured")
+    token = os.getenv("BOT_TOKEN", "").strip()
+    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+",token):
+        raise TelegramError("BOT_TOKEN missing or malformed")
     try:
         req = Request("https://api.telegram.org/bot"+token+"/"+method,
                       data=json.dumps(data).encode(), headers={"Content-Type":"application/json"})
-        with urlopen(req, timeout=4) as response:
+        with urlopen(req, timeout=8 if method in ("getWebhookInfo","setWebhook","getMe","getMyCommands","setMyCommands") else 4) as response:
             result = json.loads(response.read())
         if result.get("ok"):
             return result.get("result")
-    except Exception:
-        # Never log URLs or exceptions that might include the bot token.
-        pass
-    raise TelegramError("Telegram request failed: "+method)
+        raise TelegramError(method+": Telegram API error")
+    except HTTPError as exc:
+        # Never print arbitrary response text, exception URLs, or tokens.
+        raise TelegramError(method+": HTTP "+str(exc.code)) from None
+    except (socket.timeout,TimeoutError):
+        raise TelegramError(method+": network timeout") from None
+    except URLError as exc:
+        kind=type(exc.reason).__name__
+        raise TelegramError(method+": network "+kind) from None
+    except (ValueError, OSError):
+        raise TelegramError(method+": transport error") from None
 
 def register():
-    if settings.DEBUG or not os.getenv("BOT_TOKEN") or not os.getenv("RENDER_EXTERNAL_HOSTNAME"):
-        return
-    url = "https://"+os.environ["RENDER_EXTERNAL_HOSTNAME"]+WEBHOOK_PATH
+    if not os.getenv("BOT_TOKEN"):
+        return {"ok":False,"message":"BOT_TOKEN missing"}
+    host=os.getenv("RENDER_EXTERNAL_HOSTNAME","").strip()
+    if not re.fullmatch(r"[A-Za-z0-9.-]+",host):
+        return {"ok":False,"message":"Render hostname missing"}
+    url="https://"+host+WEBHOOK_PATH
     try:
-        current = bot("getWebhookInfo").get("url", "")
-        if current and current != url:
-            log.warning("Premium webhook not registered: another webhook is configured")
-            return
-        bot("setWebhook", url=url, secret_token=webhook_secret(),
-            allowed_updates=["message", "callback_query", "pre_checkout_query"], max_connections=4,
-            drop_pending_updates=False)
-        commands = {item["command"]:item for item in bot("getMyCommands") or []}
-        commands.setdefault("start",{"command":"start","description":"Открыть NEX Chess"})
-        commands["premium"]={"command":"premium","description":"NEX Chess Premium"}
-        commands["paysupport"]={"command":"paysupport","description":"Поддержка по платежам"}
-        bot("setMyCommands",commands=list(commands.values())[:100])
-        log.warning("NEX Premium webhook registered")
-    except TelegramError:
-        log.warning("NEX Premium webhook registration failed; check bot settings")
+        identity=bot("getMe")
+        username=str(identity.get("username",""))
+        configured=os.getenv("BOT_USERNAME","").strip().lstrip("@")
+        if configured and configured.lower()!=username.lower():
+            raise TelegramError("BOT_USERNAME does not match BOT_TOKEN")
+        current=bot("getWebhookInfo")
+        if current.get("url") and current["url"]!=url:
+            raise TelegramError("Another webhook configured; not overwritten")
+        bot("setWebhook",url=url,secret_token=webhook_secret(),
+            allowed_updates=["message","callback_query","pre_checkout_query"],max_connections=4,drop_pending_updates=False)
+        final=bot("getWebhookInfo")
+        if final.get("url")!=url:raise TelegramError("Webhook URL not confirmed")
+        result={"ok":True,"message":"Webhook registered","pending":final.get("pending_update_count",0),"bot":username}
+        try:
+            commands={item["command"]:item for item in bot("getMyCommands") or []}
+            commands.setdefault("start",{"command":"start","description":"Открыть NEX Chess"})
+            commands["premium"]={"command":"premium","description":"NEX Chess Premium"}
+            commands["paysupport"]={"command":"paysupport","description":"Поддержка по платежам"}
+            bot("setMyCommands",commands=list(commands.values())[:100])
+        except TelegramError as exc:
+            result["message"]+="; command menu: "+str(exc)
+        log.warning("NEX Premium: %s",result["message"])
+        return result
+    except TelegramError as exc:
+        log.warning("NEX Premium registration: %s",str(exc))
+        return {"ok":False,"message":str(exc)}
 
 def send(chat, text, **kwargs):
     return bot("sendMessage", chat_id=chat, text=text, **kwargs)
@@ -94,6 +120,9 @@ def valid_user(user):
 
 def menu(chat, uid):
     st = status("tg:"+str(uid))
+    if st.get("creator"):
+        send(chat,"NEX Creator · Premium навсегда, бесплатно. Все функции Premium активны. /paysupport")
+        return
     expiry = st["expires"][:10] if st["active"] else "нет"
     if not sales_enabled():
         send(chat,"NEX Chess Premium\n"+FEATURES+"\nАктивен до (UTC): "+expiry+"\nПродажи пока закрыты. /paysupport")
@@ -108,6 +137,9 @@ def invoice(chat, uid, days):
         send(chat,"Продажи пока закрыты. /paysupport")
         return
     player = "tg:"+str(uid)
+    if player==OWNER:
+        send(chat,"NEX Creator: Premium уже активен навсегда.")
+        return
     if blocked(player):
         send(chat, "Аккаунт ограничен. /paysupport")
         return
@@ -124,7 +156,7 @@ def order_id(payload):
 
 def verify_checkout(data):
     uid = valid_user(data.get("from"))
-    if not sales_enabled() or not uid or data.get("currency") != "XTR":
+    if not sales_enabled() or not uid or "tg:"+str(uid)==OWNER or data.get("currency") != "XTR":
         return False
     key = order_id(data.get("invoice_payload"))
     with transaction.atomic():
