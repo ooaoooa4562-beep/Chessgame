@@ -64,7 +64,7 @@ async function api(path, data) {
 }
 function page(next) {
   document.body.classList.toggle("in-game", next === "game" && !!state);
-  if (next !== "game") {stopAuto();stopFriendAuto();}
+  if (next !== "game") stopAuto();
   if (next !== "game") document.body.classList.remove("focus-game");
   if (next === "game" && !state) next = "home";
   if (next === "home" && authReady) dashboard();
@@ -125,7 +125,6 @@ function accept(s) {
   }
   document.querySelector("[data-tab=game]").hidden = false;
   state = s;
-  if(!same||s.result||!s.auto_allowed||s.mode!=="friend")stopFriendAuto();
   received = Date.now();
   const delta = same ? s.moves.length - previous.moves.length : 0;
   if (!same || delta || s.result) {
@@ -597,9 +596,7 @@ function render() {
     state.watch_public,
     state.coach_allowed,
     state.coach_invite,
-    state.auto_allowed,
     state.assisted,
-    state.grandmaster,
     flipped,
     busy,
     preview?.move,
@@ -657,7 +654,7 @@ function promotionButton(q, white, onClick) {
   return b;
 }
 function choose(sq) {
-  if (friendAutoRunning||busy || !state || state.result || state.waiting) return;
+  if (busy || !state || state.result || state.waiting) return;
   if (visualTimer !== null || visualQueue.length) {
     clearVisualQueue();
     drawBoard();
@@ -711,7 +708,7 @@ async function action(fn) {
   }
 }
 function play(move) {
-  if (friendAutoRunning||busy || !authReady || !state?.can_move || !state.legal.includes(move)) return;
+  if (busy || !authReady || !state?.can_move || !state.legal.includes(move)) return;
   action(async () => {
     const id = state.id,
       ply = state.moves.length;
@@ -739,7 +736,7 @@ function play(move) {
     }
   });
 }
-function start(mode, opening = "", grandmaster=false) {
+function start(mode, opening = "") {
   action(async () => {
     const custom = $("customTime"),
       seconds = custom.value ? Math.round(Number(custom.value) * 60) : Number($("time").value);
@@ -748,7 +745,6 @@ function start(mode, opening = "", grandmaster=false) {
     accept(
       await api("new", {
         mode,
-        grandmaster,
         seconds,
         increment: seconds ? Number($("increment").value) : 0,
         rated: mode === "match" && $("rated").checked,
@@ -767,16 +763,7 @@ function extract(value) {
 }
 function join(value) {
   action(async () => {
-    const id=extract(value);
-    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))throw Error(tr("Неверный код комнаты"));
-    const info=await api("invitation/"+id);
-    let accepted=false;
-    if(info.grandmaster&&!info.member){
-      if(!info.available)throw Error(tr("Комната уже занята или рейтинговая"));
-      accepted=confirm(tr("NEX Grandmaster: создатель может использовать подсказки и автоигру Stockfish. Партия без рейтинга и статистики. Войти?"));
-      if(!accepted)return;
-    }
-    accept(await api("join", { id, accept_grandmaster:accepted }));
+    accept(await api("join", { id: extract(value) }));
     page("game");
   });
 }
@@ -800,10 +787,10 @@ $("share").onclick = () => {
       "https://t.me/share/url?url=" +
         encodeURIComponent(link) +
         "&text=" +
-        encodeURIComponent(tr(state.grandmaster?"NEX Grandmaster: игра с помощью ИИ, без рейтинга.":"Сыграем в NEX Chess?"))
+        encodeURIComponent(tr("Сыграем в NEX Chess?"))
     );
   else if (navigator.share)
-    navigator.share({ title: state.grandmaster?"NEX Grandmaster · AI":"NEX Chess", text:state.grandmaster?tr("NEX Grandmaster: игра с помощью ИИ, без рейтинга."):"", url: link }).catch((e) => {
+    navigator.share({ title: "NEX Chess", url: link }).catch((e) => {
       if (e.name !== "AbortError") $("copy").click();
     });
   else $("copy").click();
@@ -1735,7 +1722,6 @@ function queuePremove(sq) {
   render();
 }
 function tryPremove() {
-  if (friendAutoRunning) {premove=null;return;}
   if (!premove || !state || busy || drag?.active || tab !== "game" || !state.can_move || state.result)
     return;
   const m = premove;
@@ -2189,7 +2175,7 @@ function renderHistory() {
       tr(favs.has(g.id) ? "Убрать из избранного" : "Добавить в избранное")
     );
     favorite.setAttribute("aria-pressed", String(favs.has(g.id)));
-    if(g.grandmaster||g.assisted)button.append(node("small",g.grandmaster?"♛ NEX Grandmaster · AI":tr("Тренировочная партия с помощью ИИ · вне статистики")));
+    if(g.grandmaster||g.assisted)button.append(node("small",tr("Тренировочная партия с помощью ИИ · вне статистики")));
     row.append(button, favorite);
     list.append(row);
   }
@@ -2680,7 +2666,6 @@ document.addEventListener("visibilitychange", () => {
     $("rated").disabled = !j.telegram;
     document.querySelectorAll("[data-mode],#join").forEach((el) => (el.disabled = false));
     ownerReady = !!j.admin;
-    $("grandmasterStart").hidden=!ownerReady;
     $("adminOpen").hidden = !j.admin;
     const code = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get("room");
     let resume = null;
@@ -2759,25 +2744,17 @@ function clearHintMarks(){creatorHintSquares=[];document.querySelectorAll(".crea
 function updateCreatorControls(){
  const valid=!!state&&!state.result&&!state.waiting&&!state.rated;
  const bot=valid&&state.mode==="bot"&&state.color==="white";
- const friend=valid&&state.mode==="friend";
- $("grandmasterNotice").hidden=!state?.grandmaster;
+ const friend=valid&&state.mode==="friend"&&!state.grandmaster;
  $("creatorControls").hidden=!(ownerReady&&(bot||friend));
  $("creatorWin").hidden=!bot;
  $("creatorWin").disabled=busy||creatorBusy;
  $("creatorHint").disabled=busy||creatorBusy||!state?.can_move||(!bot&&!state?.coach_allowed);
  $("coachConsent").hidden=!(valid&&state.coach_invite);
  $("coachAllow").checked=!!state?.coach_allowed;
- $("friendAutoAllow").checked=!!state?.auto_allowed;
- $("friendAuto").hidden=!(ownerReady&&friend);
- $("friendAutoLevel").hidden=!(ownerReady&&friend);
- $("friendAuto").disabled=!friend||!state?.auto_allowed||creatorBusy;
- $("friendAuto").textContent=tr(friendAutoRunning?"Остановить автоигру":"Автоигра");
- $("creatorHint").disabled=$("creatorHint").disabled||friendAutoRunning;
  const notice=$("assistanceNotice");
- notice.hidden=!(state?.mode==="friend"&&(state.assisted||state.auto_allowed||state.coach_allowed));
- notice.textContent=tr(state?.assisted?"Тренировочная партия с помощью ИИ · вне статистики":state?.auto_allowed?"Автоигра Stockfish разрешена":"Подсказки Stockfish разрешены");
- scheduleFriendAuto();
- if(ownerReady&&friend&&!state.coach_allowed&&!state.auto_allowed)$("creatorFeedback").textContent=tr("Нужно согласие соперника");
+ notice.hidden=!(state?.mode==="friend"&&(state.assisted||state.coach_allowed));
+ notice.textContent=tr(state?.assisted?"Тренировочная партия с помощью ИИ · вне статистики":"Подсказки Stockfish разрешены");
+ if(ownerReady&&friend&&!state.coach_allowed)$("creatorFeedback").textContent=tr("Нужно согласие соперника");
 }
 $("creatorHint").onclick=async()=>{
  if(!ownerReady||creatorBusy||busy||!state?.can_move)return;
@@ -2811,50 +2788,3 @@ $("botReconnect").onclick=async()=>{
  catch(e){$("botDiagnostics").textContent=e.message}
  finally{$("botReconnect").disabled=false}
 };
-
-let friendAutoRunning=false,friendAutoTimer=null,friendAutoPending=false;
-function stopFriendAuto(){
- friendAutoRunning=false;
- if(friendAutoTimer!==null){clearTimeout(friendAutoTimer);friendAutoTimer=null}
- if(state&&state.mode==="friend")$("friendAuto").textContent=tr("Автоигра");
-}
-function friendAutoReady(){
- return ownerReady&&friendAutoRunning&&tab==="game"&&!document.hidden&&navigator.onLine&&state?.mode==="friend"&&!state.rated&&!state.result&&state.auto_allowed&&state.can_move;
-}
-function scheduleFriendAuto(){
- if(!friendAutoReady()||friendAutoTimer!==null||friendAutoPending)return;
- friendAutoTimer=setTimeout(()=>{friendAutoTimer=null;stepFriendAuto()},650);
-}
-async function stepFriendAuto(){
- if(!friendAutoReady())return;
- if(busy||creatorBusy||friendAutoPending){scheduleFriendAuto();return}
- const id=state.id,ply=state.moves.length;
- friendAutoPending=true;
- try{
-  await action(async()=>{
-   try{
-    const next=await api("admin/room/"+id+"/friend-step",{ply,level:Number($("friendAutoLevel").value)});
-    if(state?.id===id)accept(next);
-   }catch(e){stopFriendAuto();if(state?.id===id){try{accept(await api("room/"+id))}catch(_){}}throw e}
-  });
- }finally{friendAutoPending=false;if(state?.id===id)updateCreatorControls()}
-}
-$("friendAuto").onclick=()=>{
- if(friendAutoRunning){stopFriendAuto();updateCreatorControls();return}
- if(!ownerReady||state?.mode!=="friend"||!state.auto_allowed||state.rated||state.result)return;
- friendAutoRunning=true;premove=null;selected="";clearHintMarks();drawBoard();updateCreatorControls();
-};
-$("friendAutoAllow").onchange=async()=>{
- if(!state?.coach_invite||state.result)return;
- const id=state.id;
- $("friendAutoAllow").disabled=true;
- try{
-  await api("room/"+id+"/coach/auto-consent",{allowed:$("friendAutoAllow").checked});
-  if(state?.id===id)accept(await api("room/"+id));
- }catch(e){error(e);$("friendAutoAllow").checked=!!state?.auto_allowed}
- finally{$("friendAutoAllow").disabled=false}
-};
-document.addEventListener("visibilitychange",()=>{if(document.hidden){stopFriendAuto();if(state)updateCreatorControls()}});
-window.addEventListener("offline",()=>{stopFriendAuto();if(state)updateCreatorControls()});
-
-$("grandmasterStart").onclick=()=>{if(ownerReady&&!busy)start("friend","",true)};

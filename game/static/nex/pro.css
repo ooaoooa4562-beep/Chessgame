@@ -1550,4 +1550,3 @@ body:not(.no-check) #board .sq.checked {
 
 #friendAutoAllow{width:auto}#assistanceNotice{border-left:3px solid #d7ad50;padding:9px;color:var(--text)}#board .sq.creator-hint-square{box-shadow:inset 0 0 0 4px #f7bf3c!important}
 
-#grandmasterNotice{border-left:4px solid #d4af37;margin:8px 0;padding:10px}#grandmasterNotice p{margin:5px 0 0;font-size:13px}#grandmasterStart{width:100%;margin-bottom:8px;border:1px solid #d4af37}
