@@ -1,9 +1,12 @@
 from django.urls import path
-from game import views, social, competition, analysis, play_modes, admin_panel
+from game import views, social, competition, analysis, play_modes, admin_panel, premium
 
 urlpatterns = [
     path("", views.home),
     path("health", views.health),
+    path("telegram/nex-premium", premium.webhook),
+    path("api/premium", premium.account_status),
+    path("api/room/<uuid:code>/analysis/deep", analysis.deep_analysis),
     path("api/auth", views.auth),
     path("api/new", views.new),
     path("api/join", views.join),

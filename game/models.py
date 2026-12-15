@@ -181,3 +181,15 @@ class AdminAudit(models.Model):
 class AdminSwitch(models.Model):
     key = models.CharField(max_length=40, primary_key=True)
     enabled = models.BooleanField(default=True)
+
+
+class PremiumOrder(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    player = models.CharField(max_length=80, db_index=True)
+    days = models.PositiveSmallIntegerField()
+    stars = models.PositiveIntegerField()
+    created = models.DateTimeField(auto_now_add=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    charge = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)
+    checkout_id = models.CharField(max_length=255, blank=True, default="")

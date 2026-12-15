@@ -887,6 +887,7 @@ function renderNegotiation() {
 function profileView(p, own) {
   const box = node("div", undefined, "panel");
   box.append(profileDetail(p, own));
+  if(own&&premiumActive())box.prepend(node("strong","⭐ NEX Premium","premium-label"));
   const medals = node("details");
   if (own) {
     const code = node("input");
@@ -1117,6 +1118,9 @@ function savePref(key, value) {
     localStorage.setItem(key, value);
   } catch (e) {}
 }
+let premiumState = {active:false,expires:null};
+function premiumActive(){return !!premiumState.active && Date.parse(premiumState.expires)>Date.now()}
+const premiumThemes=["midnight","ruby","ocean","gold"];
 function updatePrefs() {
   document.body.classList.toggle("light-theme", pref("theme", "dark") === "light");
   document.body.classList.toggle("no-motion", pref("motion", "on") === "off");
@@ -1126,6 +1130,7 @@ function updatePrefs() {
   for (const b of document.querySelectorAll(".board")) {
     b.classList.toggle("wood", pref("board", "green") === "wood");
     b.classList.toggle("blue", pref("board", "green") === "blue");
+    for(const theme of premiumThemes)b.classList.toggle(theme,premiumActive()&&pref("board","green")===theme);
   }
 }
 $("themeToggle").onclick = () => {
@@ -1141,8 +1146,8 @@ $("motionToggle").onclick = () => {
   updatePrefs();
 };
 $("boardTheme").onclick = () => {
-  const themes = ["green", "wood", "blue"];
-  savePref("board", themes[(themes.indexOf(pref("board", "green")) + 1) % 3]);
+  const themes = ["green", "wood", "blue", ...(premiumActive()?premiumThemes:[])];
+  savePref("board", themes[(themes.indexOf(pref("board", "green")) + 1) % themes.length]);
   updatePrefs();
 };
 $("fullScreen").onclick = () => {
@@ -1522,6 +1527,8 @@ function showAnalysis() {
   $("retryError").hidden =
     !a || !["Inaccuracy", "Mistake", "Missed", "Blunder"].includes(a.classification);
   $("analyzeMove").disabled = analysisBusy || reviewIndex === 0 || !!a;
+  $("deepAnalyze").disabled=analysisBusy||reviewIndex===0;
+  $("deepAnalyze").textContent=premiumActive()?"⭐ "+premiumText("deep"):"⭐ Premium";
   if (a)
     box.textContent =
       tr(a.classification) +
@@ -2648,6 +2655,8 @@ document.addEventListener("visibilitychange", () => {
     const j = await api("auth", { initData: tg?.initData || "" });
     authReady = true;
     account = j;
+    premiumState=j.premium||premiumState;
+    updatePrefs();
     $("rated").disabled = !j.telegram;
     document.querySelectorAll("[data-mode],#join").forEach((el) => (el.disabled = false));
     ownerReady = !!j.admin;
@@ -2684,3 +2693,41 @@ document.addEventListener("visibilitychange", () => {
     $("error").append(btn(tr("Повторить"), () => location.reload()));
   }
 })();
+
+const premiumCopy={
+ ru:{deep:"Глубокий анализ",features:"История до 200 партий, глубокий анализ, 4 темы доски, значок в профиле. Разовая покупка, без автопродления.",active:"Активен до",inactive:"Premium не активен",days:"дн.",bot:"Откройте этого бота в Telegram и отправьте /premium."},
+ en:{deep:"Deep analysis",features:"Up to 200 games in history, deep analysis, 4 board themes, profile badge. One-time purchase, no auto-renewal.",active:"Active until",inactive:"Premium inactive",days:"days",bot:"Open this bot in Telegram and send /premium."},
+ uz:{deep:"Chuqur tahlil",features:"200 tagacha o‘yin tarixi, chuqur tahlil, 4 taxta mavzusi, profil belgisi. Bir martalik to‘lov, avtomatik uzaytirilmaydi.",active:"Amal qilish muddati",inactive:"Premium faol emas",days:"kun",bot:"Telegramda shu botni oching va /premium yuboring."}
+};
+function premiumText(key){return (premiumCopy[document.documentElement.lang]||premiumCopy.ru)[key]}
+let premiumBot="";
+async function refreshPremium(){
+ if(!authReady)return;
+ try{
+  const data=await api("premium");premiumState=data;premiumBot=data.bot;
+  $("premiumOpen").textContent=premiumActive()?"⭐ NEX Premium":"Premium ⭐";
+  $("premiumStatus").textContent=premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive");
+  updatePrefs();
+ }catch(e){$("premiumStatus").textContent=e.message}
+}
+$("premiumOpen").onclick=async()=>{
+ $("premiumFeatures").textContent=premiumText("features");
+ $("premiumPlans").replaceChildren(...[[7,30],[30,100],[90,250],[365,800]].map(([days,stars])=>node("p",days+" "+premiumText("days")+" · "+stars+" ⭐")));
+ $("premiumDialog").showModal();await refreshPremium();
+};
+$("premiumClose").onclick=()=>$("premiumDialog").close();
+$("premiumBuy").onclick=()=>{
+ if(!/^[a-zA-Z0-9_]{5,32}$/.test(premiumBot)){ $("premiumStatus").textContent=premiumText("bot");return }
+ const url="https://t.me/"+premiumBot;
+ if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,"_blank","noopener");
+ $("premiumStatus").textContent=premiumText("bot");
+};
+$("deepAnalyze").onclick=async()=>{
+ if(!premiumActive()){$("premiumOpen").onclick();return}
+ if(analysisBusy||!reviewIndex||!reviewRoom)return;
+ const id=reviewRoom,i=reviewIndex;analysisBusy=true;showAnalysis();let failure="";
+ try{const a=await api("room/"+id+"/analysis/deep",{ply:i});if(reviewRoom===id)analyses.set(i,a)}
+ catch(e){failure=e.message}
+ finally{analysisBusy=false;showAnalysis();if(failure&&reviewRoom===id&&reviewIndex===i)$("analysisStatus").textContent=failure}
+};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&authReady)refreshPremium()});

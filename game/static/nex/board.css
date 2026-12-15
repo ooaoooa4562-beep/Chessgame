@@ -297,3 +297,5 @@ nav button {
 .no-check.no-last #board .sq.dark.checked:not(.selected) {
   background: var(--dark);
 }
+
+.board.midnight{--light:#aab5cf;--dark:#3b4969}.board.ruby{--light:#f1d5cb;--dark:#985259}.board.ocean{--light:#c4e6e6;--dark:#44848b}.board.gold{--light:#f9e8bc;--dark:#b88a38}.premium-label{color:#d4ac54;display:block;margin-bottom:8px}#premiumPlans p{padding:7px;border-bottom:1px solid #8884;margin:0}

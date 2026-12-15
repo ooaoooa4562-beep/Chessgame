@@ -116,7 +116,7 @@ def health(request):
     return JsonResponse(
         {
             "ok": True,
-            "version": "2.4",
+            "version": "2.5",
             "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
         }
     )
@@ -190,8 +190,10 @@ def auth(request):
         profile.name = request.session["name"]
         profile.avatar = avatar
         profile.save(update_fields=["name", "avatar"])
+    from .premium import status
     return JsonResponse(
         {
+            "premium": status(profile.pk),
             "name": request.session["name"],
             "admin": is_owner(request),
             "avatar": profile.avatar,
@@ -641,7 +643,8 @@ def history(request):
     uid = player(request)
     if not uid:
         return err("Сначала войдите", 401)
-    items = Room.objects.filter(Q(white=uid) | Q(black=uid)).order_by("-created")[:50]
+    from .premium import active
+    items = Room.objects.filter(Q(white=uid) | Q(black=uid)).order_by("-created")[:200 if active(uid) else 50]
     return JsonResponse(
         {
             "games": [

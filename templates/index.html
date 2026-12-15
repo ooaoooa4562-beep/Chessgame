@@ -11,12 +11,12 @@
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
-    <link rel="stylesheet" href="/static/nex/board.css?v=2.4" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=2.4" />
-    <script defer src="/static/nex/icons.js?v=2.4"></script>
-    <script defer src="/static/nex/languages.js?v=2.4"></script>
-    <script defer src="/static/nex/pro.js?v=2.4"></script>
-    <script defer src="/static/nex/app.js?v=2.4"></script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=2.5" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5" />
+    <script defer src="/static/nex/icons.js?v=2.5"></script>
+    <script defer src="/static/nex/languages.js?v=2.5"></script>
+    <script defer src="/static/nex/pro.js?v=2.5"></script>
+    <script defer src="/static/nex/app.js?v=2.5"></script>
   </head>
   <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -30,7 +30,7 @@
           <img src="/static/nex/mark.svg" width="36" height="36" alt="" />NEX Chess
         </button>
         <div class="headerTools">
-          <button id="adminOpen" hidden>Админ-панель</button><button id="settingsOpen">Настройки</button
+          <button id="premiumOpen">Premium ⭐</button><button id="adminOpen" hidden>Админ-панель</button><button id="settingsOpen">Настройки</button
           ><button id="openProfile">Профиль</button>
         </div>
       </header>
@@ -306,7 +306,7 @@
         <div class="panel">
           <h3>Анализ Stockfish</h3>
           <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
-          <button id="analyzeMove" style="width: 100%">Анализировать ход</button>
+          <button id="analyzeMove" style="width: 100%">Анализировать ход</button><button id="deepAnalyze" style="width:100%">Premium · Deep analysis</button>
           <div id="analysisChart"></div>
           <button id="retryError" hidden>Исправить ошибку</button>
           <div id="retryArea" hidden>
@@ -338,7 +338,7 @@
           <option value="smooth">Плавная</option></select
         ><button id="settingsClose" style="width: 100%; margin-top: 12px">Закрыть</button>
       </dialog>
-      <dialog id="adminDialog" class="admin-dialog">
+      <dialog id="premiumDialog"><h2>NEX Chess Premium ⭐</h2><p id="premiumStatus" role="status"></p><p id="premiumFeatures"></p><div class="stack" id="premiumPlans"></div><button id="premiumBuy" class="primary">Telegram · /premium</button><button id="premiumClose">×</button></dialog><dialog id="adminDialog" class="admin-dialog">
         <div class="row">
           <h2>NEX Control Center</h2>
           <button id="adminClose">Закрыть</button>

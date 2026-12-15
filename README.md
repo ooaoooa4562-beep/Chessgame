@@ -65,3 +65,6 @@ daphne -b 127.0.0.1 -p 8000 config.asgi:application
 ```
 
 Откройте http://127.0.0.1:8000/. У гостя отдельная подписанная сессия. Для реального запуска в Telegram требуется HTTPS и настроенный серверный BOT_TOKEN. Секреты хранятся вне репозитория.
+
+## NEX Chess 2.5 Premium
+One-time purchases via /premium in the configured Telegram bot, 7/30/90/365 days for 30/100/250/800 XTR. No recurring charge. Entitlements derive from settled, non-refunded orders; repeated charge IDs are idempotent. Includes 200-game history, four board themes, profile badge, and bounded deep analysis (6 new moves/min, .8s/depth 19 per search). Existing free features remain. Admin can grant 30 days and view/export payment and grant reports. /paysupport and /support for payment help; owner-only /reply and /refund UUID CONFIRM. Bot webhook registers on startup only if empty or already points at this app. If another webhook is configured, it is not overwritten. Real payments, refunds, cold-start and actual Telegram UI need verification. No AI coach or promo codes in this release. No withdrawals implemented.

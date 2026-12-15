@@ -52,7 +52,11 @@ R = "id profile_id category value games"
 F = "id sender_id receiver_id accepted created"
 P = "id profile_id mode score mistakes cursor duration started finished"
 L = "id profile_id week tier points"
+from .models import PremiumOrder
+
 REPORTS = {
+    "premium-payments": report_spec("Premium: платежи", PremiumOrder, "id player days stars created paid_at refunded_at", {"stars__gt": 0, "paid_at__isnull": False}, "-paid_at", ("player",)),
+    "premium-grants": report_spec("Premium: выдачи", PremiumOrder, "id player days created paid_at refunded_at", {"stars": 0}, "-created", ("player",)),
     "users": report_spec(
         "Все пользователи", Profile, U, order="-created", search=("player", "name")
     ),
@@ -255,6 +259,7 @@ REPORTS = {
     ),
 }
 ACTIONS = {
+    "premium-grant": ("Выдать Premium на 30 дней", "player"),
     "block": ("Заблокировать аккаунт", "player"),
     "unblock": ("Разблокировать аккаунт", "player"),
     "rotate-code": ("Сменить приватный код друга", "player"),
@@ -414,6 +419,11 @@ def check(condition, message):
 
 
 def execute(key, target):
+    if key == "premium-grant":
+        p=Profile.objects.select_for_update().filter(pk=target).first()
+        check(p is not None and target.startswith("tg:"), "Telegram user not found")
+        row=PremiumOrder.objects.create(player=target,days=30,stars=0,paid_at=timezone.now())
+        return {"order":str(row.pk),"days":30,"stars":0}
     if key.startswith(("enable-", "disable-")):
         verb, mode = key.split("-", 1)
         check(mode in SWITCHES, "Unknown switch")
