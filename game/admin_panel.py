@@ -260,6 +260,8 @@ REPORTS = {
 }
 ACTIONS = {
     "premium-grant": ("Выдать Premium на 30 дней", "player"),
+    "premium-sales-on": ("Разрешить продажи Premium", "none"),
+    "premium-sales-off": ("Остановить продажи Premium", "none"),
     "block": ("Заблокировать аккаунт", "player"),
     "unblock": ("Разблокировать аккаунт", "player"),
     "rotate-code": ("Сменить приватный код друга", "player"),
@@ -291,14 +293,18 @@ def catalog(request):
         cursor.execute("SELECT 1")
         cursor.fetchone()
     status = {key: True for key in SWITCHES}
+    status["premium-sales"]=False
     status.update(dict(AdminSwitch.objects.values_list("key", "enabled")))
     import os
     from django.conf import settings
+    from django.db.models import Sum
+    premium_orders=PremiumOrder.objects.filter(stars__gt=0,paid_at__isnull=False,refunded_at__isnull=True)
+    net_stars=premium_orders.aggregate(total=Sum("stars"))["total"] or 0
 
     return JsonResponse(
         {
             "system": {
-                "version": "2.4",
+                "version": "2.5",
                 "database": connection.vendor,
                 "engine": os.access(
                     os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), os.X_OK
@@ -327,6 +333,8 @@ def catalog(request):
                 "puzzles": PuzzleResult.objects.count(),
                 "ratings": Rating.objects.count(),
                 "audit": AdminAudit.objects.count(),
+                "premium_payments": premium_orders.count(),
+                "premium_stars_net": net_stars,
             },
         }
     )
@@ -419,6 +427,10 @@ def check(condition, message):
 
 
 def execute(key, target):
+    if key in ("premium-sales-on","premium-sales-off"):
+        enabled=key.endswith("-on")
+        AdminSwitch.objects.update_or_create(pk="premium-sales",defaults={"enabled":enabled})
+        return {"enabled":enabled}
     if key == "premium-grant":
         p=Profile.objects.select_for_update().filter(pk=target).first()
         check(p is not None and target.startswith("tg:"), "Telegram user not found")

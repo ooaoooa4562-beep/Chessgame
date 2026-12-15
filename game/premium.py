@@ -14,7 +14,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
-from .models import PremiumOrder, Profile, AdminAudit
+from .models import PremiumOrder, AdminSwitch, AdminAudit
 from .admin_access import OWNER, blocked
 
 log = logging.getLogger(__name__)
@@ -22,6 +22,9 @@ PLANS = {7:30, 30:100, 90:250, 365:800}
 WEBHOOK_PATH = "/telegram/nex-premium"
 FEATURES = "История до 200 партий, расширенный анализ Stockfish, 4 дополнительные темы доски и значок Premium. Без автопродления."
 # Sales are intentionally enabled only through a real Telegram bot after webhook registration.
+def sales_enabled():
+    return AdminSwitch.objects.filter(pk="premium-sales",enabled=True).exists()
+
 def expires(uid):
     end = None
     if not uid or not uid.startswith("tg:"):
@@ -73,11 +76,11 @@ def register():
         bot("setWebhook", url=url, secret_token=webhook_secret(),
             allowed_updates=["message", "callback_query", "pre_checkout_query"], max_connections=4,
             drop_pending_updates=False)
-        bot("setMyCommands", commands=[
-            {"command":"start","description":"Открыть NEX Chess"},
-            {"command":"premium","description":"Купить NEX Chess Premium"},
-            {"command":"paysupport","description":"Поддержка по платежам"},
-        ])
+        commands = {item["command"]:item for item in bot("getMyCommands") or []}
+        commands.setdefault("start",{"command":"start","description":"Открыть NEX Chess"})
+        commands["premium"]={"command":"premium","description":"NEX Chess Premium"}
+        commands["paysupport"]={"command":"paysupport","description":"Поддержка по платежам"}
+        bot("setMyCommands",commands=list(commands.values())[:100])
         log.warning("NEX Premium webhook registered")
     except TelegramError:
         log.warning("NEX Premium webhook registration failed; check bot settings")
@@ -92,12 +95,18 @@ def valid_user(user):
 def menu(chat, uid):
     st = status("tg:"+str(uid))
     expiry = st["expires"][:10] if st["active"] else "нет"
+    if not sales_enabled():
+        send(chat,"NEX Chess Premium\n"+FEATURES+"\nАктивен до (UTC): "+expiry+"\nПродажи пока закрыты. /paysupport")
+        return
     buttons = [[{"text":str(d)+" дн. · "+str(n)+" ⭐", "callback_data":"nex-premium:"+str(d)}] for d,n in PLANS.items()]
     send(chat, "NEX Chess Premium\n"+FEATURES+"\nАктивен до (UTC): "+expiry+
          "\nНовая покупка продлевает срок. Оплата только Stars. Поддержка: /paysupport.",
          reply_markup={"inline_keyboard":buttons})
 
 def invoice(chat, uid, days):
+    if not sales_enabled():
+        send(chat,"Продажи пока закрыты. /paysupport")
+        return
     player = "tg:"+str(uid)
     if blocked(player):
         send(chat, "Аккаунт ограничен. /paysupport")
@@ -115,7 +124,7 @@ def order_id(payload):
 
 def verify_checkout(data):
     uid = valid_user(data.get("from"))
-    if not uid or data.get("currency") != "XTR":
+    if not sales_enabled() or not uid or data.get("currency") != "XTR":
         return False
     key = order_id(data.get("invoice_payload"))
     with transaction.atomic():
@@ -260,7 +269,7 @@ def process(update):
 @require_POST
 def webhook(request):
     supplied=request.headers.get("X-Telegram-Bot-Api-Secret-Token","")
-    if not os.getenv("BOT_TOKEN") or not hmac.compare_digest(supplied,webhook_secret()):
+    if not os.getenv("BOT_TOKEN") or not hmac.compare_digest(supplied.encode("utf-8"),webhook_secret().encode("ascii")):
         return JsonResponse({"error":"Forbidden"},status=403)
     if len(request.body)>512000:
         return JsonResponse({"error":"Too large"},status=413)
@@ -283,6 +292,7 @@ def account_status(request):
         return JsonResponse({"error":"Sign in first"},status=401)
     result=status(uid)
     result["bot"]=os.getenv("BOT_USERNAME","").lstrip("@")
+    result["sales"]=sales_enabled()
     response=JsonResponse(result)
     response["Cache-Control"]="no-store"
     return response

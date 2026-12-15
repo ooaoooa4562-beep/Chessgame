@@ -76,7 +76,9 @@ def public(p, own=False):
         "puzzles": solved,
         "rating": max(800, *ratings.values()),
     }
+    from .premium import active
     data = {
+        "premium": active(p.pk),
         "avatar": p.avatar,
         "streak": streak,
         "recent": recent[:5] if own else [],

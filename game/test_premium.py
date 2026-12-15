@@ -3,10 +3,24 @@ from unittest.mock import patch
 from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
-from .models import PremiumOrder
+from .models import PremiumOrder, AdminSwitch
 from .premium import verify_checkout, record_payment, record_refund, status, active, webhook_secret, PLANS
 
 class PremiumTests(TestCase):
+    def setUp(self):
+        AdminSwitch.objects.create(pk="premium-sales",enabled=True)
+
+    def test_sales_disabled(self):
+        AdminSwitch.objects.filter(pk="premium-sales").update(enabled=False)
+        order=PremiumOrder.objects.create(player="tg:123",days=30,stars=100)
+        data={"from":{"id":123},"id":"checkout","invoice_payload":"nex:"+str(order.pk),"currency":"XTR","total_amount":100}
+        self.assertFalse(verify_checkout(data))
+        order.checkout_id="approved-before-close"
+        order.save(update_fields=["checkout_id"])
+        data["telegram_payment_charge_id"]="already-paid"
+        self.assertTrue(record_payment(123,data)[1])
+        self.assertTrue(active("tg:123"))
+
     def test_plan_validation_and_duplicate(self):
         order=PremiumOrder.objects.create(player="tg:123",days=30,stars=PLANS[30])
         data={"from":{"id":123},"id":"checkout","invoice_payload":"nex:"+str(order.pk),"currency":"XTR","total_amount":100}

@@ -1,4 +1,6 @@
 const LEX = {
+  "Premium required": ["Premium required","Premium talab qilinadi"],
+  "Deep analysis limit: 6 new moves/min": ["Deep analysis limit: 6 new moves/min","Chuqur tahlil: daqiqasiga 6 yangi yurish"],
   "Не удалось подключиться к Telegram.": ["Could not connect to Telegram.", "Telegramga ulanib bo‘lmadi."],
   Повторить: ["Retry", "Qayta urinish"],
   "NEXUS · шахматная арена": ["NEXUS · chess arena", "NEXUS · shaxmat maydoni"],

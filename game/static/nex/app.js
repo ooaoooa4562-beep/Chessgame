@@ -887,7 +887,7 @@ function renderNegotiation() {
 function profileView(p, own) {
   const box = node("div", undefined, "panel");
   box.append(profileDetail(p, own));
-  if(own&&premiumActive())box.prepend(node("strong","⭐ NEX Premium","premium-label"));
+  if(p.premium||(own&&premiumActive()))box.prepend(node("strong","⭐ NEX Premium","premium-label"));
   const medals = node("details");
   if (own) {
     const code = node("input");
@@ -2695,9 +2695,9 @@ document.addEventListener("visibilitychange", () => {
 })();
 
 const premiumCopy={
- ru:{deep:"Глубокий анализ",features:"История до 200 партий, глубокий анализ, 4 темы доски, значок в профиле. Разовая покупка, без автопродления.",active:"Активен до",inactive:"Premium не активен",days:"дн.",bot:"Откройте этого бота в Telegram и отправьте /premium."},
- en:{deep:"Deep analysis",features:"Up to 200 games in history, deep analysis, 4 board themes, profile badge. One-time purchase, no auto-renewal.",active:"Active until",inactive:"Premium inactive",days:"days",bot:"Open this bot in Telegram and send /premium."},
- uz:{deep:"Chuqur tahlil",features:"200 tagacha o‘yin tarixi, chuqur tahlil, 4 taxta mavzusi, profil belgisi. Bir martalik to‘lov, avtomatik uzaytirilmaydi.",active:"Amal qilish muddati",inactive:"Premium faol emas",days:"kun",bot:"Telegramda shu botni oching va /premium yuboring."}
+ ru:{closed:"Продажи пока закрыты",deep:"Глубокий анализ",features:"История до 200 партий, глубокий анализ, 4 темы доски, значок в профиле. Разовая покупка, без автопродления.",active:"Активен до",inactive:"Premium не активен",days:"дн.",bot:"Откройте этого бота в Telegram и отправьте /premium."},
+ en:{closed:"Sales not open yet",deep:"Deep analysis",features:"Up to 200 games in history, deep analysis, 4 board themes, profile badge. One-time purchase, no auto-renewal.",active:"Active until",inactive:"Premium inactive",days:"days",bot:"Open this bot in Telegram and send /premium."},
+ uz:{closed:"Savdo hali ochilmagan",deep:"Chuqur tahlil",features:"200 tagacha o‘yin tarixi, chuqur tahlil, 4 taxta mavzusi, profil belgisi. Bir martalik to‘lov, avtomatik uzaytirilmaydi.",active:"Amal qilish muddati",inactive:"Premium faol emas",days:"kun",bot:"Telegramda shu botni oching va /premium yuboring."}
 };
 function premiumText(key){return (premiumCopy[document.documentElement.lang]||premiumCopy.ru)[key]}
 let premiumBot="";
@@ -2706,7 +2706,7 @@ async function refreshPremium(){
  try{
   const data=await api("premium");premiumState=data;premiumBot=data.bot;
   $("premiumOpen").textContent=premiumActive()?"⭐ NEX Premium":"Premium ⭐";
-  $("premiumStatus").textContent=premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive");
+  $("premiumStatus").textContent=(premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive"))+(data.sales?"":" · "+premiumText("closed"));
   updatePrefs();
  }catch(e){$("premiumStatus").textContent=e.message}
 }
@@ -2726,8 +2726,9 @@ $("deepAnalyze").onclick=async()=>{
  if(!premiumActive()){$("premiumOpen").onclick();return}
  if(analysisBusy||!reviewIndex||!reviewRoom)return;
  const id=reviewRoom,i=reviewIndex;analysisBusy=true;showAnalysis();let failure="";
- try{const a=await api("room/"+id+"/analysis/deep",{ply:i});if(reviewRoom===id)analyses.set(i,a)}
+ let result=null;
+ try{result=await api("room/"+id+"/analysis/deep",{ply:i})}
  catch(e){failure=e.message}
- finally{analysisBusy=false;showAnalysis();if(failure&&reviewRoom===id&&reviewIndex===i)$("analysisStatus").textContent=failure}
+ finally{analysisBusy=false;showAnalysis();if(reviewRoom===id&&reviewIndex===i){if(failure)$("analysisStatus").textContent=failure;else if(result)$("analysisStatus").textContent=premiumText("deep")+" · "+tr(result.classification)+tr(" · лучший: ")+result.best+tr(" · точность хода ")+result.accuracy+tr("% · глубина ")+result.depth+" · PV: "+(result.pv||[]).join(" ")}}
 };
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&authReady)refreshPremium()});
