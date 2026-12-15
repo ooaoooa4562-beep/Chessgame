@@ -325,7 +325,7 @@ def catalog(request):
     return JsonResponse(
         {
             "system": {
-                "version": "2.5.1",
+                "version": "2.5.3",
                 "database": connection.vendor,
                 "engine": os.access(
                     os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), os.X_OK

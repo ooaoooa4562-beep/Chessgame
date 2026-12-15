@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/auth", views.auth),
     path("api/new", views.new),
     path("api/join", views.join),
+    path("api/invitation/<uuid:code>",views.invitation_info),
     path("api/room/<uuid:code>", views.room),
     path("api/room/<uuid:code>/move", views.move),
     path("api/room/<uuid:code>/resign", views.resign),

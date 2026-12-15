@@ -54,7 +54,7 @@ def hint(request,code):
         tick(r,b,timezone.now())
         if r.result:return err("Game ended",409)
         try:
-            move=engine_reply(r,b,level=21,max_budget=.4)
+            move=engine_reply(r,b,level=21,max_budget=2.0 if r.grandmaster else .4)
         except (OSError,chess.engine.EngineError,TimeoutError):
             return err("Stockfish unavailable",503)
         if move is None or move not in b.legal_moves:return err("Stockfish unavailable",503)
@@ -63,7 +63,10 @@ def hint(request,code):
             r.save(update_fields=["assisted"])
             notify(r.pk)
         AdminAudit.objects.create(actor=OWNER,action="coach-hint",target=str(r.pk),reason="Private training",details={"ply":len(r.moves)})
-        return JsonResponse({"move":move.uci(),"san":b.san(move),"ply":len(r.moves)})
+        san=b.san(move)
+        from .bot_strategy import last_move_goal
+        after=b.copy(stack=True);after.push(move)
+        return JsonResponse({"move":move.uci(),"san":san,"ply":len(r.moves),"goal":last_move_goal(after),"check":after.is_check(),"mate":after.is_checkmate()})
 
 @require_POST
 def win_test(request,code):
@@ -141,7 +144,7 @@ def friend_step(request,code):
         if r.result:
             return JsonResponse(payload(r,OWNER))
         try:
-            move=engine_reply(r,b,level=level,max_budget=.65)
+            move=engine_reply(r,b,level=level,max_budget=3.0 if r.grandmaster else .65)
         except (OSError,chess.engine.EngineError,TimeoutError):
             return err("Stockfish unavailable",503)
         now=timezone.now()

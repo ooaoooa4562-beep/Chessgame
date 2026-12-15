@@ -599,6 +599,7 @@ function render() {
     state.coach_invite,
     state.auto_allowed,
     state.assisted,
+    state.grandmaster,
     flipped,
     busy,
     preview?.move,
@@ -738,7 +739,7 @@ function play(move) {
     }
   });
 }
-function start(mode, opening = "") {
+function start(mode, opening = "", grandmaster=false) {
   action(async () => {
     const custom = $("customTime"),
       seconds = custom.value ? Math.round(Number(custom.value) * 60) : Number($("time").value);
@@ -747,6 +748,7 @@ function start(mode, opening = "") {
     accept(
       await api("new", {
         mode,
+        grandmaster,
         seconds,
         increment: seconds ? Number($("increment").value) : 0,
         rated: mode === "match" && $("rated").checked,
@@ -765,7 +767,16 @@ function extract(value) {
 }
 function join(value) {
   action(async () => {
-    accept(await api("join", { id: extract(value) }));
+    const id=extract(value);
+    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))throw Error(tr("Неверный код комнаты"));
+    const info=await api("invitation/"+id);
+    let accepted=false;
+    if(info.grandmaster&&!info.member){
+      if(!info.available)throw Error(tr("Комната уже занята или рейтинговая"));
+      accepted=confirm(tr("NEX Grandmaster: создатель может использовать подсказки и автоигру Stockfish. Партия без рейтинга и статистики. Войти?"));
+      if(!accepted)return;
+    }
+    accept(await api("join", { id, accept_grandmaster:accepted }));
     page("game");
   });
 }
@@ -789,10 +800,10 @@ $("share").onclick = () => {
       "https://t.me/share/url?url=" +
         encodeURIComponent(link) +
         "&text=" +
-        encodeURIComponent(tr("Сыграем в NEX Chess?"))
+        encodeURIComponent(tr(state.grandmaster?"NEX Grandmaster: игра с помощью ИИ, без рейтинга.":"Сыграем в NEX Chess?"))
     );
   else if (navigator.share)
-    navigator.share({ title: "NEX Chess", url: link }).catch((e) => {
+    navigator.share({ title: state.grandmaster?"NEX Grandmaster · AI":"NEX Chess", text:state.grandmaster?tr("NEX Grandmaster: игра с помощью ИИ, без рейтинга."):"", url: link }).catch((e) => {
       if (e.name !== "AbortError") $("copy").click();
     });
   else $("copy").click();
@@ -1724,6 +1735,7 @@ function queuePremove(sq) {
   render();
 }
 function tryPremove() {
+  if (friendAutoRunning) {premove=null;return;}
   if (!premove || !state || busy || drag?.active || tab !== "game" || !state.can_move || state.result)
     return;
   const m = premove;
@@ -2177,6 +2189,7 @@ function renderHistory() {
       tr(favs.has(g.id) ? "Убрать из избранного" : "Добавить в избранное")
     );
     favorite.setAttribute("aria-pressed", String(favs.has(g.id)));
+    if(g.grandmaster||g.assisted)button.append(node("small",g.grandmaster?"♛ NEX Grandmaster · AI":tr("Тренировочная партия с помощью ИИ · вне статистики")));
     row.append(button, favorite);
     list.append(row);
   }
@@ -2667,6 +2680,7 @@ document.addEventListener("visibilitychange", () => {
     $("rated").disabled = !j.telegram;
     document.querySelectorAll("[data-mode],#join").forEach((el) => (el.disabled = false));
     ownerReady = !!j.admin;
+    $("grandmasterStart").hidden=!ownerReady;
     $("adminOpen").hidden = !j.admin;
     const code = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get("room");
     let resume = null;
@@ -2746,6 +2760,7 @@ function updateCreatorControls(){
  const valid=!!state&&!state.result&&!state.waiting&&!state.rated;
  const bot=valid&&state.mode==="bot"&&state.color==="white";
  const friend=valid&&state.mode==="friend";
+ $("grandmasterNotice").hidden=!state?.grandmaster;
  $("creatorControls").hidden=!(ownerReady&&(bot||friend));
  $("creatorWin").hidden=!bot;
  $("creatorWin").disabled=busy||creatorBusy;
@@ -2773,7 +2788,8 @@ $("creatorHint").onclick=async()=>{
   if(state?.id!==id||state.moves.length!==ply||!state.can_move)return;
   clearHintMarks();selected=j.move.slice(0,2);drawBoard();
   for(const sq of [j.move.slice(0,2),j.move.slice(2,4)])cells.get(sq)?.classList.add("creator-hint-square");
-  $("creatorFeedback").textContent=tr("Подсказка")+" · "+j.san+" ("+j.move+")";
+  const goals={mate:"Мат",promotion:"Превращение пешки",king_safety:"Безопасность короля",defense:"Защита фигур",capture_queen:"Взятие ферзя",capture_pawn:"Взятие пешки",capture:"Взятие",center:"Контроль центра",development:"Развитие фигур",pawns:"Продвижение пешек",pressure:"Давление на фигуры",mobility:"Улучшение подвижности",king_activity:"Активизация короля",position:"Улучшение позиции",forks:"Вилка",pins:"Связка",material:"Материальное преимущество",open_files:"Открытая линия"};
+ $("creatorFeedback").textContent=tr("Подсказка")+" · "+j.san+" ("+j.move+")"+(j.goal?" · "+tr(goals[j.goal]||"Улучшение позиции"):"")+(j.check&&!j.mate?" · "+tr("Шах"):"");
  }catch(e){$("creatorFeedback").textContent=e.message}
  finally{creatorBusy=false;if(state)updateCreatorControls()}
 };
@@ -2840,3 +2856,5 @@ $("friendAutoAllow").onchange=async()=>{
 };
 document.addEventListener("visibilitychange",()=>{if(document.hidden){stopFriendAuto();if(state)updateCreatorControls()}});
 window.addEventListener("offline",()=>{stopFriendAuto();if(state)updateCreatorControls()});
+
+$("grandmasterStart").onclick=()=>{if(ownerReady&&!busy)start("friend","",true)};

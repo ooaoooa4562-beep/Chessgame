@@ -1,4 +1,8 @@
 const LEX = {
+ "NEX Grandmaster: создатель может использовать подсказки и автоигру Stockfish. Партия без рейтинга и статистики. Войти?":["NEX Grandmaster: the creator may use Stockfish hints and autoplay. No rating or stats. Join?","NEX Grandmaster: yaratuvchi Stockfish maslahatlari va avtoo‘yindan foydalanishi mumkin. Reyting va statistikasiz. Kirilsinmi?"],
+ "Тренировка с ИИ: создатель может использовать подсказки и автоигру Stockfish. Без рейтинга и статистики.":["AI practice: the creator may use Stockfish hints and autoplay. No rating or stats.","AI mashg‘uloti: yaratuvchi Stockfish maslahatlari va avtoo‘yindan foydalanishi mumkin. Reyting va statistikasiz."],
+ "NEX Grandmaster: игра с помощью ИИ, без рейтинга.":["NEX Grandmaster: AI-assisted, unrated game.","NEX Grandmaster: AI yordamidagi reytingsiz o‘yin."],
+ "Grandmaster invitation acceptance required":["Grandmaster invitation acceptance required","Grandmaster taklifini qabul qilish kerak"],
   "Разрешить Stockfish играть за создателя":["Allow Stockfish to play for the creator","Stockfishga yaratuvchi o‘rniga o‘ynashga ruxsat berish"],
   "Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.":["Permissions can be revoked at any time. AI-assisted games do not count in stats.","Ruxsatni istalgan vaqtda bekor qilish mumkin. AI yordamidagi o‘yin statistikaga kirmaydi."],
   "Остановить автоигру":["Stop autoplay","Avtoo‘yinni to‘xtatish"],

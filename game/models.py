@@ -24,6 +24,7 @@ class Room(models.Model):
     coach_allowed = models.BooleanField(default=False, db_default=False)
     auto_allowed = models.BooleanField(default=False, db_default=False)
     assisted = models.BooleanField(default=False, db_default=False)
+    grandmaster = models.BooleanField(default=False, db_default=False)
     watch_white = models.BooleanField(default=False)
     watch_black = models.BooleanField(default=False)
     rated = models.BooleanField(default=False)

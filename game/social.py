@@ -305,7 +305,7 @@ def dashboard(request):
     p = me(request)
     if not p:
         return err("Сначала войдите", 401)
-    games = Room.objects.filter(Q(white=p.pk) | Q(black=p.pk)).exclude(mode="demo").filter(assisted=False)
+    games = Room.objects.filter(Q(white=p.pk) | Q(black=p.pk)).exclude(mode="demo")
     active = None
     for r in games.filter(result="").order_by("-rated", "-created")[:10]:
         if (
@@ -334,7 +334,7 @@ def dashboard(request):
     from django.db.models import F
 
     recent = (
-        games.exclude(mode="local")
+        games.exclude(mode="local").filter(assisted=False)
         .filter(result__in=("1-0", "0-1", "1/2-1/2"))
         .exclude(moves=[])
         .order_by(F("finished_at").desc(nulls_last=True), "-created")

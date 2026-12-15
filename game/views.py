@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
 from . import competition, bot_strategy
 from .realtime import notify
-from .admin_access import is_owner, blocked, switch_enabled
+from .admin_access import OWNER, is_owner, blocked, switch_enabled
 
 BOT_LEVELS = {
     1: ("Новичок", 1, 0.08, None),
@@ -116,7 +116,7 @@ def health(request):
     return JsonResponse(
         {
             "ok": True,
-            "version": "2.5.2",
+            "version": "2.5.3",
             "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
         }
     )
@@ -358,6 +358,7 @@ def payload(r, uid):
         "coach_allowed":r.coach_allowed,
         "auto_allowed":r.auto_allowed,
         "assisted":r.assisted,
+        "grandmaster":r.grandmaster,
         "coach_invite":r.mode=="friend" and not r.rated and bool(r.black) and "tg:8261666607" in (r.white,r.black) and uid!="tg:8261666607" and uid in (r.white,r.black),
         "watch_allowed": r.watch_white if uid == r.white else r.watch_black,
         "watch_public": r.watch_white and r.watch_black and not r.rated,
@@ -385,6 +386,10 @@ def new(request):
     mode = data.get("mode")
     if mode not in ("friend", "local", "bot", "match"):
         return err("Неизвестный режим")
+    gm=data.get("grandmaster",False)
+    if type(gm) is not bool:return err("Invalid input")
+    if gm and (mode!="friend" or not is_owner(request) or data.get("rated") is True):return err("Forbidden",403)
+    if gm and (not switch_enabled("owner-coach") or results.playing_rated(uid)):return err("Training unavailable",409)
     seconds = data.get("seconds", 300)
     level = data.get("level", 3)
     increment = data.get("increment", 0)
@@ -499,7 +504,9 @@ def new(request):
             if mode == "local"
             else "",
             mode=mode,
-            level=level,
+            grandmaster=gm,
+            assisted=gm,
+            level=21 if gm else level,
             seconds=seconds,
             increment=increment,
             rated=rated,
@@ -516,8 +523,9 @@ def join(request):
     uid = player(request)
     if not uid:
         return err("Сначала войдите", 401)
+    data=body(request)
     try:
-        code = uuid.UUID(str(body(request).get("id", "")))
+        code = uuid.UUID(str(data.get("id", "")))
     except ValueError:
         return err("Неверный код комнаты")
     with transaction.atomic():
@@ -530,6 +538,14 @@ def join(request):
         if blocked(r.white):return err("Account restricted",403)
         if r.black or r.result or r.rated:
             return err("Комната уже занята или рейтинговая", 409)
+        if r.grandmaster:
+            if data.get("accept_grandmaster") is not True:return err("Grandmaster invitation acceptance required",409)
+            if r.white!=OWNER or r.mode!="friend" or not switch_enabled("owner-coach") or results.playing_rated(uid):return err("Training unavailable",409)
+            r.coach_allowed=True
+            r.auto_allowed=True
+            r.assisted=True
+            from .models import AdminAudit
+            AdminAudit.objects.create(actor=uid,action="grandmaster-join",target=str(r.pk),reason="Accepted disclosed AI practice invitation",details={"hints":True,"autoplay":True})
         r.black = uid
         r.black_name = request.session["name"]
         r.started = r.began_at = timezone.now()
@@ -537,6 +553,13 @@ def join(request):
         notify(r.pk)
         return JsonResponse(payload(r, uid))
 
+
+@require_GET
+def invitation_info(request,code):
+    if not player(request):return err("Сначала войдите",401)
+    r=Room.objects.filter(pk=code).only("grandmaster","black","white","result","rated").first()
+    if not r:return err("Комната не найдена",404)
+    return JsonResponse({"grandmaster":r.grandmaster,"member":player(request) in (r.white,r.black),"available":not bool(r.black or r.result or r.rated)})
 
 @require_GET
 def room(request, code):
@@ -662,6 +685,8 @@ def history(request):
                     "mode": r.mode,
                     "result": r.result,
                     "plies": len(r.moves),
+                    "assisted":r.assisted,
+                    "grandmaster":r.grandmaster,
                 }
                 for r in items
             ]

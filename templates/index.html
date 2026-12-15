@@ -4,19 +4,19 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#15181e" />
-    <title>NEX Chess 2.5.2</title>
+    <title>NEX Chess 2.5.3</title>
     <link rel="icon" href="/static/nex/mark.svg" />
     <script>
       if (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
-    <link rel="stylesheet" href="/static/nex/board.css?v=2.5.2" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.2" />
-    <script defer src="/static/nex/icons.js?v=2.5.2"></script>
-    <script defer src="/static/nex/languages.js?v=2.5.2"></script>
-    <script defer src="/static/nex/pro.js?v=2.5.2"></script>
-    <script defer src="/static/nex/app.js?v=2.5.2"></script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=2.5.3" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.3" />
+    <script defer src="/static/nex/icons.js?v=2.5.3"></script>
+    <script defer src="/static/nex/languages.js?v=2.5.3"></script>
+    <script defer src="/static/nex/pro.js?v=2.5.3"></script>
+    <script defer src="/static/nex/app.js?v=2.5.3"></script>
   </head>
   <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -123,7 +123,7 @@
                 </button>
               </div>
             </div>
-            <div class="home-links">
+            <div class="home-links"><button id="grandmasterStart" class="primary" hidden>♛ NEX Grandmaster · AI</button>
               <button id="openLearn">Шахматные задачи</button>
               <details>
                 <summary>Войти по коду комнаты</summary>
@@ -144,7 +144,7 @@
           <button id="leave">Главная</button><button id="flip">Перевернуть доску</button
           ><button id="focusGame">Режим фокуса</button>
         </div>
-        <small id="connectionLabel" role="status"></small>
+        <small id="connectionLabel" role="status"></small><div id="grandmasterNotice" class="panel" hidden><strong>♛ NEX Grandmaster</strong><p>Тренировка с ИИ: создатель может использовать подсказки и автоигру Stockfish. Без рейтинга и статистики.</p></div>
         <div class="game-layout">
           <div class="board-column">
             <div class="player">
