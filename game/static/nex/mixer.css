@@ -1,0 +1,84 @@
+#audioMixer {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  margin: 0 0 14px;
+  padding: 0 13px;
+}
+#audioMixer summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 13px 0;
+}
+#audioMixer summary::-webkit-details-marker {
+  display: none;
+}
+#audioMixer summary:before {
+  content: "";
+  width: 16px;
+  height: 17px;
+  background:
+    linear-gradient(var(--accent), var(--accent)) left center / 3px 42% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) right center / 3px 70% no-repeat;
+}
+#audioMixer summary:after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 4px 3px auto;
+}
+#audioMixer[open] summary:after {
+  transform: rotate(225deg);
+  margin-top: 5px;
+}
+#audioMixer .audio-level {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(85px, 1fr) minmax(64px, 1.1fr) 38px;
+  gap: 6px;
+  margin: 0;
+  min-height: 40px;
+  font-size: 12px;
+  color: var(--text);
+}
+.audio-level output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--muted);
+}
+.audio-level input[type="range"] {
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  background: none;
+  height: 36px;
+  border: 0;
+}
+#libraryTitle {
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.sound-library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.sound-library :is(select, button) {
+  font-size: 12px;
+  padding: 7px;
+}
+#audioNotice:not(:empty) {
+  display: block;
+  margin-bottom: 10px;
+}

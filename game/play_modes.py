@@ -10,6 +10,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 from .models import Profile, Room, PuzzleRun, PuzzleResult, LeagueWeek
 from .competition import user, error, puzzles
+from .realtime import notify
 from .views import body, board, clock, tick, parse_move
 
 TIERS = (
@@ -206,7 +207,11 @@ def run_move(request, code):
         if m not in b.legal_moves:
             return error("Недопустимый ход")
         correct = m.uci() == solution
+        record = False
         if correct:
+            record = not PuzzleRun.objects.filter(
+                profile=p, mode=run.mode, duration=run.duration, score__gt=run.score
+            ).exclude(pk=run.pk).exists()
             run.score += 1
             PuzzleResult.objects.get_or_create(profile=p, puzzle=key)
         else:
@@ -215,7 +220,7 @@ def run_move(request, code):
         run.cursor += 1
         run.save(update_fields=["score", "mistakes", "cursor"])
         expire(run, timezone.now())
-        return JsonResponse({**run_data(run), "correct": correct})
+        return JsonResponse({**run_data(run), "correct": correct, "record": record})
 
 
 @require_POST
@@ -344,6 +349,7 @@ def watch_consent(request, code):
         field = "watch_white" if r.white == p.pk else "watch_black"
         setattr(r, field, allowed)
         r.save(update_fields=[field])
+        notify(r.pk)
         return JsonResponse(
             {"allowed": allowed, "public": r.watch_white and r.watch_black}
         )

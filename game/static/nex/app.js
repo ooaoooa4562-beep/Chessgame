@@ -22,6 +22,7 @@ let state = null,
   generation = 0,
   authReady = false;
 const error = (e) => {
+  if(e) NexAudio.play(75);
   $("error").textContent = e?.message || String(e || "");
 };
 async function api(path, data) {
@@ -40,6 +41,8 @@ async function api(path, data) {
   opts.signal = controller.signal;
   const timer = setTimeout(() => controller.abort(), 30000);
   let r;
+  const loading = ["profile","puzzles","history","leagues","admin/catalog"].includes(path)
+    ?setTimeout(()=>NexAudio.play(78),650):null;
   const t0 = performance.now();
   try {
     r = await fetch("/api/" + path, opts);
@@ -52,6 +55,7 @@ async function api(path, data) {
     );
   } finally {
     clearTimeout(timer);
+    clearTimeout(loading);
   }
   let j;
   try {
@@ -60,6 +64,12 @@ async function api(path, data) {
     throw Error(tr("Ошибка сервера (") + r.status + ")");
   }
   if (!r.ok) throw Error(tr(j.error) || tr("Ошибка ") + r.status);
+  try {
+    GameAudio.response(path, data, j);
+  } catch (error) {
+    // Audio must never turn a committed move into a failed request.
+    console.warn("Audio event", error.name);
+  }
   return localizeData(j);
 }
 function page(next) {
@@ -73,6 +83,7 @@ function page(next) {
     cancelDrag(false);
     stopAnimation();
   }
+  GameAudio.navigate(tab,next,state);
   tab = next;
   for (const n of ["home", "game", "history", "profile", "learn", "watch"]) $(n).hidden = n !== next;
   document
@@ -104,7 +115,7 @@ function page(next) {
   if (next === "watch") loadWatch();
   else watchId = "";
 }
-function accept(s) {
+function accept(s,verb="") {
   if (s.mode !== "demo" || s.result) stopAuto();
   const previous = state,
     same = previous?.id === s.id;
@@ -138,13 +149,12 @@ function accept(s) {
     }
     if ($("promote").open) $("promote").close();
   }
-  if (s.result) premove = null;
+  GameAudio.transition(previous,s,verb);
+  if (s.result && premove) {premove=null; NexAudio.play(38)}
   if (same && !previous.result && s.result) {
     queueResult(s);
-    playSound(s);
   }
   if (delta > 0) {
-    if (!s.result && (!predicted || delta > 1 || s.check)) playSound(s);
     const frames = (s.frames || []).filter((f) => f.ply > previous.moves.length + (predicted ? 1 : 0));
     if (tab === "game" && frames.length && paintedFen && placement(paintedFen) !== placement(s.fen))
       animateFrames(frames);
@@ -559,7 +569,10 @@ function clocks() {
     const active =
       !state.waiting && !state.result && (preview ? state.turn !== color : state.turn === color);
     let ms = state[color + "_ms"];
-    if (active && !preview) ms -= Date.now() - received;
+    if (active && !preview){
+      ms -= Date.now() - received;
+      if(tab==="game")GameAudio.clock(state,ms,pref("low-time","on")==="on");
+    }
     const value = state.seconds ? format(ms) : "∞",
       key = value + ":" + active + ":" + pref("low-time", "on") + ":" + !!state.result;
     if (lastClockText[which] !== key) {
@@ -686,6 +699,7 @@ function choose(sq) {
   }
   const p = parse(state.fen)[sq],
     own = p && (p === p.toUpperCase()) === (state.turn === "white");
+  if(selected&&!own)NexAudio.play(20);
   selected = own && selected !== sq ? sq : "";
   drawBoard();
 }
@@ -717,7 +731,7 @@ function play(move) {
     selected = "";
     drawBoard();
     $("status").textContent = state.mode === "bot" ? tr("Компьютер думает…") : tr("Ход отправляется…");
-    playSound(state, state.captures.includes(move));
+    GameAudio.predict(state,move,parse(state.fen));
     if (pref("haptics", "on") === "on")
       try {
         tg?.HapticFeedback?.impactOccurred("light");
@@ -774,6 +788,7 @@ function invitation() {
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(invitation());
+    NexAudio.play(77);
     $("status").textContent = tr("Ссылка скопирована");
   } catch (e) {
     $("roomCode").select();
@@ -782,15 +797,16 @@ $("copy").onclick = async () => {
 };
 $("share").onclick = () => {
   const link = invitation();
-  if (tg?.initData && tg.openTelegramLink)
+  if (tg?.initData && tg.openTelegramLink){
     tg.openTelegramLink(
       "https://t.me/share/url?url=" +
         encodeURIComponent(link) +
         "&text=" +
         encodeURIComponent(tr("Сыграем в NEX Chess?"))
     );
-  else if (navigator.share)
-    navigator.share({ title: "NEX Chess", url: link }).catch((e) => {
+    NexAudio.play(61);
+  } else if (navigator.share)
+    navigator.share({ title: "NEX Chess", url: link }).then(()=>NexAudio.play(61)).catch((e) => {
       if (e.name !== "AbortError") $("copy").click();
     });
   else $("copy").click();
@@ -847,7 +863,7 @@ function renderNegotiation() {
   const send = (kind, verb) =>
     action(async () => {
       const s = await api("room/" + state.id + "/" + kind, { action: verb });
-      accept(s);
+      accept(s,verb);
       if (s.rematch_room) await followRematch(s.rematch_room);
     });
   if ($("resultDialog").open)
@@ -904,6 +920,7 @@ function profileView(p, own) {
       btn(tr("Копировать код"), async () => {
         try {
           await navigator.clipboard.writeText(p.code);
+          NexAudio.play(77);
         } catch (e) {
           code.select();
           error(tr("Скопируй код вручную"));
@@ -1108,8 +1125,7 @@ let drag = null,
   dropOrigin = null,
   premove = null,
   reviewFrames = [],
-  reviewIndex = 0,
-  audioContext = null;
+  reviewIndex = 0;
 function pref(key, def) {
   try {
     return localStorage.getItem(key) ?? def;
@@ -1128,7 +1144,7 @@ const premiumThemes=["midnight","ruby","ocean","gold"];
 function updatePrefs() {
   document.body.classList.toggle("light-theme", pref("theme", "dark") === "light");
   document.body.classList.toggle("no-motion", pref("motion", "on") === "off");
-  $("soundToggle").textContent = tr("Звук: ") + (pref("sound", "on") === "on" ? tr("вкл") : tr("выкл"));
+  $("soundToggle").textContent = tr("Звук: ") + (NexAudio.enabled ? tr("вкл") : tr("выкл"));
   $("motionToggle").textContent =
     tr("Анимация: ") + (pref("motion", "on") === "on" ? tr("вкл") : tr("выкл"));
   for (const b of document.querySelectorAll(".board")) {
@@ -1142,7 +1158,7 @@ $("themeToggle").onclick = () => {
   updatePrefs();
 };
 $("soundToggle").onclick = () => {
-  savePref("sound", pref("sound", "on") === "on" ? "off" : "on");
+  NexAudio.mute(!NexAudio.enabled);
   updatePrefs();
 };
 $("motionToggle").onclick = () => {
@@ -1169,42 +1185,6 @@ $("fullScreen").onclick = () => {
     error(tr("Полноэкранный режим недоступен"));
   }
 };
-function playSound(s, capture = false) {
-  if (pref("sound", "on") === "off" || !audioContext || audioContext.state !== "running") return;
-  try {
-    const o = audioContext.createOscillator(),
-      g = audioContext.createGain(),
-      t = audioContext.currentTime;
-    o.type = "sine";
-    o.frequency.setValueAtTime(
-      s.result
-        ? 660
-        : s.check
-          ? 520
-          : capture || (!preview && s.moves.at(-1)?.includes("x"))
-            ? 170
-            : 310,
-      t
-    );
-    g.gain.setValueAtTime(0.065, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-    o.connect(g);
-    g.connect(audioContext.destination);
-    o.start(t);
-    o.stop(t + 0.12);
-  } catch (e) {}
-}
-document.addEventListener(
-  "pointerdown",
-  () => {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!audioContext && AC) audioContext = new AC();
-      if (audioContext?.state === "suspended") audioContext.resume().catch(() => {});
-    } catch (e) {}
-  },
-  { passive: true }
-);
 function dragTarget(d, x, y) {
   const col = Math.floor((x - d.rect.left) / d.w),
     row = Math.floor((y - d.rect.top) / d.h);
@@ -1262,6 +1242,8 @@ function dragStart(e, sq) {
     wasSelected: selected === sq,
   };
   drag = d;
+  if(d.item) NexAudio.play(7);
+  else if(!selected) NexAudio.play(9);
   if (d.item) {
     // Measure only at press; preserve the user's grab offset, including a piece
     // that is still in flight. No geometry queries during pointer movement.
@@ -1298,6 +1280,7 @@ document.addEventListener(
     if (!d.active) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 2) return;
       d.active = true;
+      NexAudio.play(8);
       cancelPiece(d.item);
       d.item.el.classList.add("dragging");
       d.item.el.style.zIndex = "12";
@@ -1316,7 +1299,7 @@ function finishDrag(d, returnSmooth) {
   if (d.active && d.item) {
     const el = d.item.el;
     el.classList.remove("dragging");
-    if (returnSmooth) glide(d.item, transform(d.px, d.py, "px"), 170);
+    if (returnSmooth) {NexAudio.play(10);glide(d.item, transform(d.px, d.py, "px"), 170)}
     else {
       el.style.transform = homeTransform(d.item);
       el.style.zIndex = "";
@@ -1382,6 +1365,7 @@ document.addEventListener("pointerup", (e) => {
     queuePremove(sq);
     return;
   }
+  NexAudio.play(20,"",95);
   drawBoard();
 });
 
@@ -1677,6 +1661,7 @@ $("reviewNext").onclick = () => {
 $("copyPgn").onclick = async () => {
   try {
     await navigator.clipboard.writeText($("pgnText").value);
+    NexAudio.play(77);
   } catch (e) {
     $("pgnText").select();
   }
@@ -1692,6 +1677,7 @@ function queuePremove(sq) {
   const p = parse(state.fen)[sq],
     own = p && (p === p.toUpperCase()) === (state.color === "white");
   if (own) {
+    if(premove)NexAudio.play(38);
     premove = null;
     selected = selected === sq ? "" : sq;
   } else if (selected) {
@@ -1707,6 +1693,7 @@ function queuePremove(sq) {
           $("promote").close();
           if (state?.id !== roomId || state.result) return;
           premove = from + sq + q;
+          NexAudio.play(37);
           selected = "";
           render();
           tryPremove();
@@ -1717,8 +1704,9 @@ function queuePremove(sq) {
       return;
     }
     premove = selected + sq;
+    NexAudio.play(37);
     selected = "";
-  } else premove = null;
+  } else if(premove){premove = null;NexAudio.play(38)}
   render();
 }
 function tryPremove() {
@@ -1727,7 +1715,7 @@ function tryPremove() {
   const m = premove;
   premove = null;
   if (state.legal.includes(m)) play(m);
-  else render();
+  else {NexAudio.play(38);render()}
 }
 
 let run = null,
@@ -1916,6 +1904,7 @@ function staticBoard(id, fen, last = "", handler = null, selection = "", legal =
 }
 async function loadWatch() {
   if (!authReady) return;
+  GameAudio.watch("");
   watchId = "";
   $("watchArea").hidden = true;
   $("watchList").hidden = false;
@@ -1948,6 +1937,7 @@ async function pullWatch() {
   try {
     const j = await api("watch/" + id);
     if (id !== watchId) return;
+    GameAudio.watch(j.result?"":id);
     $("watchNames").textContent = localizedName(j.white) + " — " + localizedName(j.black);
     if ($("watchBoard").dataset.fen !== j.fen) {
       staticBoard("watchBoard", j.fen, j.last);
@@ -2230,6 +2220,7 @@ $("copyFen").onclick = async () => {
   if (!fen) return;
   try {
     await navigator.clipboard.writeText(fen);
+    NexAudio.play(77);
     $("analysisStatus").textContent = tr("FEN скопирован");
   } catch (_) {
     window.prompt("FEN", fen);
@@ -2582,14 +2573,27 @@ function syncSocket() {
       (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/ws/room/" + id
     );
     socket = ws;
-    ws.onmessage = () => {
+    let connected=false;
+    ws.onopen=()=>{connected=true;if(socket===ws)GameAudio.connection(true)};
+    ws.onmessage = (event) => {
       if (socket === ws) {
+        const message=JSON.parse(event.data);
+        if(message.type==="presence"){
+          GameAudio.presence(message.online);
+          return;
+        }
+        if(message.type==="audience"){
+          if(state?.watch_public&&!state.result)NexAudio.play(message.joined?63:64);
+          return;
+        }
+        if(message.type!=="changed")return;
         dirty = true;
         refreshRoom();
       }
     };
     ws.onclose = () => {
       if (socket === ws) {
+        if(connected)GameAudio.connection(false);
         socket = null;
         socketRetry = Date.now() + 3000;
       }
@@ -2636,10 +2640,12 @@ setInterval(() => {
   if (tab === "game" && !document.hidden && !state?.result) clocks();
 }, 200);
 window.addEventListener("offline", () => {
+  GameAudio.connection(false);
   socket?.close();
   refreshConnection();
 });
 window.addEventListener("online", () => {
+  GameAudio.connection(true);
   socketRetry = 0;
   syncSocket();
   refreshRoom();
@@ -2686,7 +2692,7 @@ document.addEventListener("visibilitychange", () => {
             ? resume.tab
             : "home"
       );
-    } else if (code) join(code);
+    } else if (code) {GameAudio.invite();join(code)}
     else {
       const a = await api("active");
       if (a.id) {

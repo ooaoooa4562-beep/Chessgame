@@ -176,6 +176,7 @@ def medals(p, counts=None):
             "progress": t if k in earned else min(v, t),
             "target": t,
             "unlocked": k in earned,
+            "newly_earned": k in new,
         }
         for k, title, v, t in rows
     ]

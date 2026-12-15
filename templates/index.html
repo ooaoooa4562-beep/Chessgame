@@ -15,8 +15,12 @@
     <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.4" />
     <script defer src="/static/nex/icons.js?v=2.5.4"></script>
     <script defer src="/static/nex/languages.js?v=2.5.4"></script>
-    <script defer src="/static/nex/pro.js?v=2.5.4"></script>
-    <script defer src="/static/nex/app.js?v=2.5.4"></script>
+    <script defer src="/static/nex/pro.js?v=2.5.4-audio1"></script>
+    <link rel="stylesheet" href="/static/nex/mixer.css?v=1" />
+    <script defer src="/static/nex/soundbank.js?v=1"></script>
+    <script defer src="/static/nex/audio-engine.js?v=1"></script>
+    <script defer src="/static/nex/audio-events.js?v=1"></script>
+    <script defer src="/static/nex/app.js?v=2.5.4-audio1"></script>
   </head>
   <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -331,6 +335,16 @@
           ><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button
           ><button id="fullScreen">На весь экран</button>
         </div>
+        <details id="audioMixer">
+          <summary id="mixerTitle"></summary>
+          <div id="mixerRows"></div>
+          <label for="soundPicker" id="libraryTitle"></label>
+          <div class="sound-library">
+            <select id="soundPicker"></select>
+            <button type="button" id="audition"></button>
+          </div>
+          <small id="audioNotice" role="status"></small>
+        </details>
         <div id="settingsOptions" class="stack"></div>
         <label for="animationSpeed">Скорость анимации</label
         ><select id="animationSpeed">

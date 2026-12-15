@@ -192,9 +192,13 @@ def auth(request):
         profile.avatar = avatar
         profile.save(update_fields=["name", "avatar"])
     from .premium import status
+    from django.utils.crypto import salted_hmac
+    from .models import Medal
     return JsonResponse(
         {
             "premium": status(profile.pk),
+            "earned": list(Medal.objects.filter(profile=profile).values_list("key",flat=True)),
+            "audio_scope": salted_hmac("nex.audio", profile.pk).hexdigest()[:20],
             "name": request.session["name"],
             "admin": is_owner(request),
             "avatar": profile.avatar,
@@ -263,6 +267,21 @@ def tick(r, b, now):
         notify(r.pk)
 
 
+def check_type(position, move):
+    checkers = position.checkers()
+    if len(checkers) > 1:
+        return "double"
+    if not checkers:
+        return ""
+    # A rook delivered by castling is itself a moved piece.
+    if move.to_square in checkers or (
+        position.piece_type_at(move.to_square) == chess.KING
+        and abs(move.to_square - move.from_square) == 2
+    ):
+        return "direct"
+    return "discovered"
+
+
 @lru_cache(maxsize=128)
 def replay_info(moves):
     replay = chess.Board()
@@ -272,10 +291,13 @@ def replay_info(moves):
     for i, uci in enumerate(moves):
         m = chess.Move.from_uci(uci)
         san.append(replay.san(m))
+        victim = None
+        ep = replay.is_en_passant(m)
+        mover = replay.piece_at(m.from_square)
         if replay.is_capture(m):
             victim = (
                 replay.piece_at(m.to_square)
-                if not replay.is_en_passant(m)
+                if not ep
                 else chess.Piece(chess.PAWN, not replay.turn)
             )
             if victim:
@@ -291,7 +313,11 @@ def replay_info(moves):
         replay.push(m)
         if i >= len(moves) - 2:
             frames.append(
-                {"ply": i + 1, "fen": replay.fen(), "uci": uci, "paths": paths}
+                {"ply": i + 1, "fen": replay.fen(), "uci": uci, "paths": paths,
+                 "mover": mover.symbol().lower(),
+                 "taken": victim.symbol().lower() if victim else "",
+                 "en_passant": ep,
+                 "check_type": check_type(replay, m)}
             )
     return san, frames, captured
 

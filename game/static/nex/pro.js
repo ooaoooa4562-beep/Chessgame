@@ -136,6 +136,7 @@ function setupShell() {
     try {
       const data = await api("room/" + id + "/replay");
       downloadGame(id, data.pgn);
+      NexAudio.play(76);
       const fav = favoriteIds();
       fav.add(id);
       savePref("favorite-games", JSON.stringify([...fav].slice(-200)));
@@ -313,6 +314,7 @@ function showResult(s) {
   );
   $("resultSave").replaceChildren(symbol("download", 17), tr("Сохранить PGN"));
   dialog.showModal();
+  GameAudio.result(s);
 }
 function showOpening() {
   const s = account.opening;

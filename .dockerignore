@@ -9,6 +9,8 @@
 !game/static/nex/
 !game/static/nex/*.css
 !game/static/nex/*.js
+!game/static/nex/audio/
+!game/static/nex/audio/*.mp3
 !game/static/nex/*.svg
 !game/static/nex/fonts/
 !game/static/nex/fonts/*.woff2

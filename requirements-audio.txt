@@ -1,0 +1,3 @@
+# Only for the offline renderer and PCM validation. FFmpeg is a system tool.
+numpy>=2.0,<3
+scipy>=1.14,<2
