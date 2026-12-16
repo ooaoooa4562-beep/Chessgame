@@ -55,25 +55,107 @@ L = "id profile_id week tier points"
 from .models import PremiumOrder
 
 REPORTS = {
-
-    "creator-demos": report_spec("Демонстрации создателя",Room,G,{"mode":"demo"},"-created",("white_name","black_name")),
-    "creator-training": report_spec("Партии с разрешением тренера",Room,G,{"coach_allowed":True},"-created",("white_name","black_name")),
-    "creator-win-tests": report_spec("Тесты победы",Room,G,{"ending":"creator_test"},"-created"),
-    "checkmates": report_spec("Мат",Room,G,{"ending":"checkmate"},"-created",("white_name","black_name")),
-    "timeouts": report_spec("Истечение времени",Room,G,{"ending":"timeout"},"-created",("white_name","black_name")),
-    "resignations": report_spec("Сдача",Room,G,{"ending":"resign"},"-created",("white_name","black_name")),
-    "white-wins": report_spec("Победы белых",Room,G,{"result":"1-0"},"-created",("white_name","black_name")),
-    "black-wins": report_spec("Победы чёрных",Room,G,{"result":"0-1"},"-created",("white_name","black_name")),
-    "premium-pending": report_spec("Неоплаченные счета",PremiumOrder,"id player days stars created",{"paid_at__isnull":True},"-created",("player",)),
-    "premium-refunds": report_spec("Возвраты Stars",PremiumOrder,"id player days stars paid_at refunded_at",{"stars__gt":0,"refunded_at__isnull":False},"-refunded_at",("player",)),
-    **{"premium-"+str(d)+"d":report_spec("Оплаченные "+str(d)+" дней",PremiumOrder,"id player days stars paid_at",{"days":d,"stars__gt":0,"paid_at__isnull":False,"refunded_at__isnull":True},"-paid_at",("player",)) for d in (7,30,90,365)},
-    "creator-hint-log": report_spec("Использование подсказок",AdminAudit,"id actor target created",{"action":"coach-hint"},"-created",("target",)),
-    "coach-consents": report_spec("Согласия на тренировку",AdminAudit,"id actor target created details",{"action":"coach-consent"},"-created",("actor","target")),
-    "premium-refund-log": report_spec("Журнал возвратов",AdminAudit,"id actor target reason created",{"action":"premium-refund"},"-created",("target",)),
-    "bot-reconnect-log": report_spec("Переподключения бота",AdminAudit,"id actor target created details",{"action":"bot-reconnect"},"-created"),
-
-    "premium-payments": report_spec("Premium: платежи", PremiumOrder, "id player days stars created paid_at refunded_at", {"stars__gt": 0, "paid_at__isnull": False}, "-paid_at", ("player",)),
-    "premium-grants": report_spec("Premium: выдачи", PremiumOrder, "id player days created paid_at refunded_at", {"stars": 0}, "-created", ("player",)),
+    "creator-demos": report_spec(
+        "Демонстрации создателя",
+        Room,
+        G,
+        {"mode": "demo"},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "creator-training": report_spec(
+        "Партии с разрешением тренера",
+        Room,
+        G,
+        {"coach_allowed": True},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "creator-win-tests": report_spec(
+        "Тесты победы", Room, G, {"ending": "creator_test"}, "-created"
+    ),
+    "checkmates": report_spec(
+        "Мат",
+        Room,
+        G,
+        {"ending": "checkmate"},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "timeouts": report_spec(
+        "Истечение времени",
+        Room,
+        G,
+        {"ending": "timeout"},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "resignations": report_spec(
+        "Сдача", Room, G, {"ending": "resign"}, "-created", ("white_name", "black_name")
+    ),
+    "white-wins": report_spec(
+        "Победы белых",
+        Room,
+        G,
+        {"result": "1-0"},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "black-wins": report_spec(
+        "Победы чёрных",
+        Room,
+        G,
+        {"result": "0-1"},
+        "-created",
+        ("white_name", "black_name"),
+    ),
+    "refunds": report_spec(
+        "Возвраты Stars",
+        PremiumOrder,
+        "id player days stars paid_at refunded_at",
+        {"stars__gt": 0, "refunded_at__isnull": False},
+        "-refunded_at",
+        ("player",),
+    ),
+    "creator-hint-log": report_spec(
+        "Использование подсказок",
+        AdminAudit,
+        "id actor target created",
+        {"action": "coach-hint"},
+        "-created",
+        ("target",),
+    ),
+    "coach-consents": report_spec(
+        "Согласия на тренировку",
+        AdminAudit,
+        "id actor target created details",
+        {"action": "coach-consent"},
+        "-created",
+        ("actor", "target"),
+    ),
+    "refund-log": report_spec(
+        "Журнал возвратов",
+        AdminAudit,
+        "id actor target reason created",
+        {"action": "premium-refund"},
+        "-created",
+        ("target",),
+    ),
+    "bot-reconnect-log": report_spec(
+        "Переподключения бота",
+        AdminAudit,
+        "id actor target created details",
+        {"action": "bot-reconnect"},
+        "-created",
+    ),
+    "payments": report_spec(
+        "Архив платежей",
+        PremiumOrder,
+        "id player days stars created paid_at refunded_at",
+        {"stars__gt": 0, "paid_at__isnull": False},
+        "-paid_at",
+        ("player",),
+    ),
     "users": report_spec(
         "Все пользователи", Profile, U, order="-created", search=("player", "name")
     ),
@@ -275,14 +357,16 @@ REPORTS = {
         search=("action", "target", "reason"),
     ),
 }
-EXTRA_SWITCHES=("friend-requests","friend-joins","guest-signup","owner-coach")
+EXTRA_SWITCHES = ("friend-requests", "friend-joins", "guest-signup", "owner-coach")
 ACTIONS = {
-    **{"premium-grant-"+str(d):("Выдать Premium на "+str(d)+" дней","player") for d in (7,90,365)},
-    "premium-revoke-grant":("Отменить бесплатную выдачу Premium","room"),
-    **{verb+"-"+k:(("Включить " if verb=="enable" else "Отключить ")+k,"none") for k in EXTRA_SWITCHES for verb in ("enable","disable")},
-    "premium-grant": ("Выдать Premium на 30 дней", "player"),
-    "premium-sales-on": ("Разрешить продажи Premium", "none"),
-    "premium-sales-off": ("Остановить продажи Premium", "none"),
+    **{
+        verb + "-" + k: (
+            ("Включить " if verb == "enable" else "Отключить ") + k,
+            "none",
+        )
+        for k in EXTRA_SWITCHES
+        for verb in ("enable", "disable")
+    },
     "block": ("Заблокировать аккаунт", "player"),
     "unblock": ("Разблокировать аккаунт", "player"),
     "rotate-code": ("Сменить приватный код друга", "player"),
@@ -313,19 +397,31 @@ def catalog(request):
     with connection.cursor() as cursor:
         cursor.execute("SELECT 1")
         cursor.fetchone()
-    status = {key: True for key in (*SWITCHES,*EXTRA_SWITCHES)}
-    status["premium-sales"]=False
-    status.update(dict(AdminSwitch.objects.values_list("key", "enabled")))
+    status = {key: True for key in (*SWITCHES, *EXTRA_SWITCHES)}
+    status.update(
+        dict(AdminSwitch.objects.filter(key__in=status).values_list("key", "enabled"))
+    )
     import os
     from django.conf import settings
-    from django.db.models import Sum
-    premium_orders=PremiumOrder.objects.filter(stars__gt=0,paid_at__isnull=False,refunded_at__isnull=True)
-    net_stars=premium_orders.aggregate(total=Sum("stars"))["total"] or 0
+    from django.db.models import Count, Sum
+
+    premium_orders = PremiumOrder.objects.filter(
+        stars__gt=0, paid_at__isnull=False, refunded_at__isnull=True
+    )
+    ledger = premium_orders.aggregate(total=Sum("stars"), payments=Count("pk"))
+    users = Profile.objects.aggregate(
+        users=Count("pk"), telegram=Count("pk", filter=Q(player__startswith="tg:"))
+    )
+    games = Room.objects.aggregate(
+        games=Count("pk"),
+        active=Count("pk", filter=Q(result="", started__isnull=False)),
+        waiting=Count("pk", filter=Q(result="", black="")),
+    )
 
     return JsonResponse(
         {
             "system": {
-                "version": "2.5.4",
+                "version": "3.0.0",
                 "database": connection.vendor,
                 "engine": os.access(
                     os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), os.X_OK
@@ -345,17 +441,14 @@ def catalog(request):
             "switches": status,
             "database": "ok",
             "counts": {
-                "users": Profile.objects.count(),
-                "telegram": Profile.objects.filter(player__startswith="tg:").count(),
-                "games": Room.objects.count(),
-                "active": Room.objects.filter(result="", started__isnull=False).count(),
-                "waiting": Room.objects.filter(result="", black="").count(),
+                **users,
+                **games,
                 "blocked": Moderation.objects.filter(blocked=True).count(),
                 "puzzles": PuzzleResult.objects.count(),
                 "ratings": Rating.objects.count(),
                 "audit": AdminAudit.objects.count(),
-                "premium_payments": premium_orders.count(),
-                "premium_stars_net": net_stars,
+                "payments": ledger["payments"],
+                "stars_net": ledger["total"] or 0,
             },
         }
     )
@@ -385,6 +478,15 @@ def safe_int(value, default, maximum):
         return default
 
 
+def report_value(field, value):
+    # Keep original audit keys and historical room names in the database.
+    if field == "action" and isinstance(value, str) and value.startswith("premium-"):
+        return "billing-" + value[8:]
+    if field in {"white_name", "black_name"} and isinstance(value, str):
+        return value.replace("NEX Auto · ", "Chess Auto · ")
+    return value
+
+
 @require_GET
 @owner_only
 def report(request, key):
@@ -400,7 +502,10 @@ def report(request, key):
             "fields": fields,
             "total": count,
             "offset": offset,
-            "items": list(qs.values(*fields)[offset : offset + 50]),
+            "items": [
+                {field: report_value(field, value) for field, value in row.items()}
+                for row in qs.values(*fields)[offset : offset + 50]
+            ],
         }
     )
 
@@ -428,13 +533,13 @@ def export_csv(request, key):
     offset = safe_int(request.GET.get("offset"), 0, 1000000)
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = (
-        'attachment; filename="nex-' + key + "-" + str(offset) + '.csv"'
+        'attachment; filename="Chess-' + key + "-" + str(offset) + '.csv"'
     )
     response.write("\ufeff")
     writer = csv.writer(response)
     writer.writerow(fields)
     for row in qs.values_list(*fields)[offset : offset + 1000]:
-        writer.writerow([csv_cell(v) for v in row])
+        writer.writerow([csv_cell(report_value(f, v)) for f, v in zip(fields, row)])
     return response
 
 
@@ -448,24 +553,9 @@ def check(condition, message):
 
 
 def execute(key, target):
-    if key in ("premium-sales-on","premium-sales-off"):
-        enabled=key.endswith("-on")
-        AdminSwitch.objects.update_or_create(pk="premium-sales",defaults={"enabled":enabled})
-        return {"enabled":enabled}
-    if key == "premium-revoke-grant":
-        row=PremiumOrder.objects.select_for_update().filter(pk=uuid.UUID(target),stars=0,paid_at__isnull=False,refunded_at__isnull=True).first()
-        check(row is not None,"Free grant not found")
-        row.refunded_at=timezone.now();row.save(update_fields=["refunded_at"])
-        return {"revoked":True}
-    if key in ("premium-grant","premium-grant-7","premium-grant-90","premium-grant-365"):
-        days=30 if key=="premium-grant" else int(key.rsplit("-",1)[1])
-        p=Profile.objects.select_for_update().filter(pk=target).first()
-        check(p is not None and target.startswith("tg:"), "Telegram user not found")
-        row=PremiumOrder.objects.create(player=target,days=days,stars=0,paid_at=timezone.now())
-        return {"order":str(row.pk),"days":days,"stars":0}
     if key.startswith(("enable-", "disable-")):
         verb, mode = key.split("-", 1)
-        check(mode in (*SWITCHES,*EXTRA_SWITCHES), "Unknown switch")
+        check(mode in (*SWITCHES, *EXTRA_SWITCHES), "Unknown switch")
         row, _ = AdminSwitch.objects.select_for_update().get_or_create(pk=mode)
         old = row.enabled
         row.enabled = verb == "enable"
@@ -613,8 +703,8 @@ def auto_start(request):
             r = Room.objects.create(
                 white=OWNER,
                 black="engine",
-                white_name="NEX Auto · White",
-                black_name="NEX Auto · Black",
+                white_name="Chess Auto · White",
+                black_name="Chess Auto · Black",
                 mode="demo",
                 level=level,
                 seconds=0,

@@ -177,8 +177,8 @@ test("server responses and progress changes", () => {
   send("leagues", { eligible: true, tier: 2 });
   send("leagues", { eligible: true, tier: 3 });
   expect(85);
-  send("premium", { active: true });
-  send("premium", { active: true });
+  send("puzzles/day/move", { correct:true, daily:"2026-12-16" });
+  send("puzzles/day/move", { correct:true, daily:"2026-12-16" });
   expect(86);
   send("puzzles/1/move", { correct: true });
   send("challenges/a/move", { correct: false });

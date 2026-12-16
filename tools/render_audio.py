@@ -1,4 +1,4 @@
-"""Original NEX score and acoustic effects. Run with NumPy, SciPy and FFmpeg."""
+"""Chess studio. Original score, felt pieces, clocks and room response."""
 
 import math
 import subprocess
@@ -52,11 +52,11 @@ def impact(body, hardness, mass=1):
     t = seconds(0.26)
     x = np.zeros_like(t)
     for f, a, decay in [
-        (167, 0.19, 0.052),
-        (287, 0.27, 0.033),
+        (173, 0.29, 0.047),
+        (291, 0.36, 0.029),
         (438, 0.18, 0.023),
-        (body, 0.65, 0.024),
-        (1.63 * body, 0.47, 0.017),
+        (body, 0.53, 0.019),
+        (1.57 * body, 0.39, 0.013),
         (2.54 * body, 0.31, 0.012),
         (4.31 * body, 0.18, 0.008),
         (6.22 * body, 0.08, 0.004),
@@ -68,7 +68,7 @@ def impact(body, hardness, mass=1):
             * np.exp(-t / (decay * mass))
         )
     x += hardness * (
-        0.34 * noise(t, 1500, 11600) * np.exp(-t / 0.0023)
+        0.24 * noise(t, 1180, 8200) * np.exp(-t / 0.0027)
         + 0.12 * noise(t, 480, 3700) * np.exp(-t / 0.009)
     )
     return x * (1 - np.exp(-t / 0.00017))
@@ -85,12 +85,16 @@ def felt(length, pitch):
     )
 
 
-WOOD = [1030, 737, 870, 586, 683, 507]
+WOOD = [862, 651, 771, 519, 590, 452]
 
 
 def set_down(y, k, at=0, level=1):
     pitch = WOOD[k]
-    mix(y, at, impact(pitch, 0.77 + k * 0.064, 0.84 + k * 0.081), level)
+    # A padded base compresses before the board resonates. A low, later
+    # reflection ties different pieces to the same tabletop.
+    mix(y, at, felt(0.042, 320 + k * 18), 0.23 * level)
+    mix(y, at + 0.003, impact(pitch, 0.78 + k * 0.035, 0.94 + k * 0.06), level)
+    mix(y, at + 0.010, impact(233, 0.21, 1.3), level * 0.24)
     mix(
         y,
         at + [0.008, 0.021, 0.012, 0.006, 0.016, 0.026][k],
@@ -193,10 +197,10 @@ def air(y, start, duration, up, level):
 CUES = {
     19: ("harp", 0.062, [64, 71, 76, 80, 83]),
     20: ("marimba", 0.088, [49, 43]),
-    21: ("glass", 0.10, [76, 70]),
-    22: ("glass", 0.074, [77, 72, 83, 78]),
-    23: ("harp", 0.085, [56, 68, 75, 74]),
-    24: ("horn", 0.155, [50, 57, 62, 65, 69]),
+    21: ("marimba", 0.089, [67, 74]),
+    22: ("felt", 0.083, [62, 69, 74]),
+    23: ("harp", 0.082, [57, 64, 72]),
+    24: ("felt", 0.135, [50, 57, 62, 65]),
     25: ("felt", 0.178, [67, 61, 62]),
     26: ("felt", 0.14, [72, 67, 64, 60]),
     27: ("harp", 0.115, [60, 67, 72, 76]),
@@ -277,7 +281,7 @@ def effect(n):
         set_down(y, 1, 0.096, 0.63)
     elif 11 <= n <= 16:
         k = (n - 11) % 5
-        mix(y, 0, impact(WOOD[k] * 1.82, 1.6, 0.72))
+        mix(y, 0, impact(WOOD[k] * 1.58, 1.12, 0.69))
         mix(y, 0.023 + 0.003 * k, impact(WOOD[k], 0.89, 0.63), 0.54)
         set_down(y, 5 - k, 0.081 + k * 0.006, 0.83)
         if n == 16:
@@ -294,8 +298,8 @@ def effect(n):
             latch(y, 0.039, 4210, 0.74)
             mix(y, 0.014, impact(460, 0.3), 0.33)
         elif n == 42:
-            latch(y, 0, 3260)
-            latch(y, 0.018, 1690, 0.45)
+            latch(y, 0, 2190)
+            latch(y, 0.024, 1280, 0.34)
         elif n == 66:
             mix(y, 0, impact(1340, 0.24, 0.43))
             latch(y, 0.008, 2130, 0.24)
@@ -342,12 +346,14 @@ def effect(n):
     y = y[: np.flatnonzero(abs(y) > 1e-5)[-1] + 1]
     y = np.pad(y, (0, round(0.19 * SR)))
     y += oaconvolve(y, room(0.17 if n < 19 else 0.38))[: len(y)] * (
-        0.15 if n < 19 else 0.24
+        0.12 if n < 19 else 0.17
     )
     y = y[: np.flatnonzero(abs(y) > 1e-4)[-1] + 1 + round(0.018 * SR)]
-    level = 0.41 if n < 19 else 0.29
+    # Roll off brittle transients without flattening the attack.
+    y = filter_band(y, 68, 8300 if n < 19 else 7400)
+    level = 0.39 if n < 19 else 0.24
     if n in (7, 8, 9, 42, 49, 66, 67, 68, 69, 78):
-        level = 0.16
+        level = 0.135
     return (y / np.max(abs(y)) * level)[:, None]
 
 

@@ -172,6 +172,7 @@ def presence(s):
     a.wait_for_function("heard.includes(64)")
     visitor.context.close()
     b.click("#leave")
+    b.click("#questionYes")
     a.wait_for_function("heard.includes(56)")
     b.click("#resumeGame")
     a.wait_for_function("heard.includes(57)")

@@ -3,55 +3,74 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#15181e" />
-    <title>NEX Chess 2.5.4</title>
-    <link rel="icon" href="/static/nex/mark.svg" />
+    <meta name="theme-color" content="#f6f5ef">
+    <meta name="description" content="Chess · Play, solve daily chess puzzles and review your games with Stockfish.">
+    <title>Chess 3.0 — The Redesign Update</title>
+    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=3">
     <script>
-      if (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy) {
+      if (navigator.onLine && (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy)) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
-    <link rel="stylesheet" href="/static/nex/board.css?v=2.5.4" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=2.5.4" />
-    <script defer src="/static/nex/icons.js?v=2.5.4"></script>
-    <script defer src="/static/nex/languages.js?v=2.5.4"></script>
-    <script defer src="/static/nex/pro.js?v=2.5.4-audio2"></script>
-    <link rel="stylesheet" href="/static/nex/mixer.css?v=2" />
-    <script defer src="/static/nex/soundbank.js?v=2"></script>
-    <script defer src="/static/nex/audio-engine.js?v=2"></script>
-    <script defer src="/static/nex/audio-events.js?v=1"></script>
-    <script defer src="/static/nex/app.js?v=2.5.4-audio2"></script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=3" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=3" />
+    <script defer src="/static/nex/icons.js?v=3"></script>
+    <script defer src="/static/nex/languages.js?v=3"></script>
+    <script defer src="/static/nex/pro.js?v=3"></script>
+    <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
+    <script defer src="/static/nex/soundbank.js?v=3"></script>
+    <script defer src="/static/nex/audio-engine.js?v=3"></script>
+    <script defer src="/static/nex/audio-events.js?v=3"></script>
+    <script defer src="/static/nex/studio.js?v=3"></script>
+    <script defer src="/static/nex/local.js?v=3"></script>
+    <script defer src="/static/nex/app.js?v=3"></script>
   </head>
-  <body data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
+  <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
       try {
-        document.body.classList.toggle("light-theme", localStorage.getItem("theme") === "light");
+        document.body.classList.toggle("light-theme", (localStorage.getItem("theme") || window.Telegram?.WebApp?.colorScheme || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")) === "light");
       } catch {}
     </script>
+    <header>
+      <div class="bar">
+        <button id="brand"><img src="/static/nex/mark.svg?v=3" width="38" height="38" alt="">Chess</button>
+        <nav aria-label="Навигация">
+          <button data-tab="home" class="active">Играть</button>
+          <button data-tab="learn">Задачи</button>
+          <button data-tab="history">История</button>
+          <button data-tab="profile" id="openProfile">Профиль</button>
+          <button id="settingsOpen">Настройки</button>
+        </nav>
+        <div id="welcome" class="identity"></div>
+      </div>
+    </header>
     <main>
-      <header>
-        <button id="brand">
-          <img src="/static/nex/mark.svg" width="36" height="36" alt="" />NEX Chess
-        </button>
-        <div class="headerTools">
-          <button id="premiumOpen">Premium ⭐</button><button id="adminOpen" hidden>Админ-панель</button><button id="settingsOpen">Настройки</button
-          ><button id="openProfile">Профиль</button>
-        </div>
-      </header>
-      <div id="error" class="err" role="alert"></div><div class="audio-quick"><button type="button" id="audioTest">🔊 Проверить звук</button><small id="audioQuickStatus" role="status"></small></div>
+      <div id="error" class="err" role="alert"></div>
       <section id="home">
         <div class="home-grid">
           <div class="preview-pane">
-            <div class="identity" id="welcome"></div>
-            <div id="homeBoard" class="board reviewboard" aria-label="Шахматная доска"></div>
-            <div class="strip">
-              <button id="leagueLink">Лиги</button><button id="historyLink">История</button>
+            <div id="homeBoard" aria-busy="true" class="board reviewboard" aria-label="Шахматная доска"></div>
+            <div class="board-footer">
+              <button id="leagueLink">Лиги</button>
+              <div id="formLine" aria-label="Последние партии"></div>
+              <button data-tab="watch" id="watchLink">Трансляции</button>
             </div>
           </div>
           <div class="play-config">
             <button id="resumeGame" hidden>Продолжить партию</button>
+            <button id="resumeDevice" hidden>Продолжить на устройстве</button>
             <div class="play-card">
-              <h2>Новая партия</h2>
+              <div class="play-title"><h1>Новая партия</h1><button id="joinOpen">Войти по коду</button></div>
+              <div id="presets" aria-label="Контроль времени">
+                <button data-time="60" data-inc="0">1+0</button>
+                <button data-time="180" data-inc="2">3+2</button>
+                <button data-time="300" data-inc="0" aria-pressed="true">5+0</button>
+                <button data-time="600" data-inc="0">10+0</button>
+                <button id="moreTime" aria-label="Настроить часы"></button>
+              </div>
+              <div class="strip clock-title"><span id="pool"></span><label id="ratingOption" hidden><input id="rated" type="checkbox"> Рейтинговая</label></div>
+              <details class="advanced">
+                <summary>Настроить часы</summary>
               <div class="panel">
                 <div class="row">
                   <div>
@@ -66,89 +85,57 @@
                       <option value="0">Без времени</option>
                     </select>
                   </div>
-                  <div>
-                    <label for="level">Уровень ИИ</label
-                    ><select id="level">
-                      <option value="1">1 · Новичок</option>
-                      <option value="3" selected>2 · Любитель</option>
-                      <option value="5">3 · Средний</option>
-                      <option value="8">4 · Опытный</option>
-                      <option value="12">5 · Эксперт</option>
-                      <option value="18">6 · Мастер</option>
-                      <option value="19">7 · Кошмар</option>
-                      <option value="20">8 · Непредсказуемый</option>
-                      <option value="21">9 · Невозможный</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-              <details class="advanced">
-                <summary>Добавление и рейтинг</summary>
-                <div class="panel">
-                  <div class="row">
                     <div>
                       <label for="increment">Добавление секунд</label
-                      ><select id="increment">
-                        <option value="0">+0</option>
-                        <option value="1">+1</option>
-                        <option value="2">+2</option>
-                        <option value="3">+3</option>
-                        <option value="5">+5</option>
-                        <option value="10">+10</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label for="customTime">Свой контроль, минуты</label
-                      ><input
-                        id="customTime"
-                        type="number"
-                        min="1"
-                        max="180"
-                        placeholder="По выбору выше"
-                      />
+                      ><input id="increment" type="number" inputmode="numeric" min="0" max="60" value="0" />
                     </div>
                   </div>
-                  <label
-                    ><input id="rated" type="checkbox" style="width: auto" /> Рейтинговый онлайн
-                    (Telegram)</label
-                  >
+                  <label for="customTime">Свой контроль, минуты</label>
+                  <input id="customTime" type="number" inputmode="numeric" min="1" max="180" placeholder="По выбору выше" />
                 </div>
               </details>
               <div class="modes">
-                <button data-mode="match">
-                  <span class="symbol"></span><strong>Онлайн</strong><span>Поиск соперника</span></button
-                ><button data-mode="friend">
-                  <span class="symbol"></span><strong>С другом</strong
-                  ><span>Закрытая комната</span></button
-                ><button data-mode="bot">
-                  <span class="symbol"></span><strong>Компьютер</strong><span>Stockfish</span></button
-                ><button data-mode="local">
-                  <span class="symbol"></span><strong>На двоих</strong><span>Один телефон</span>
+                <button data-mode="match" class="primary">
+                  <span class="symbol"></span><strong>Онлайн</strong><span>Поиск соперника</span>
+                </button>
+                <button data-mode="friend">
+                  <span class="symbol"></span><strong>С другом</strong><span>Закрытая комната</span>
+                </button>
+                <button data-mode="bot">
+                  <span class="symbol"></span><strong>Компьютер</strong><span id="botSubtitle">Stockfish</span>
+                </button>
+                <button data-mode="local">
+                  <span class="symbol"></span><strong>На двоих</strong><span>Одно устройство</span>
                 </button>
               </div>
-            </div>
-            <div class="home-links">
-              <button id="openLearn">Шахматные задачи</button>
-              <details>
-                <summary>Войти по коду комнаты</summary>
-                <div class="stack">
-                  <input id="joinCode" placeholder="Код или ссылка" autocomplete="off" /><button
-                    id="join"
-                  >
-                    Присоединиться
-                  </button>
-                </div>
-              </details>
+              <div class="row engine-config"><div>
+                <label for="level">Уровень ИИ</label>
+                <select id="level">
+                  <option value="1">1 · Новичок</option>
+                  <option value="3" selected>2 · Любитель</option>
+                  <option value="5">3 · Средний</option>
+                  <option value="8">4 · Опытный</option>
+                  <option value="12">5 · Эксперт</option>
+                  <option value="18">6 · Мастер</option>
+                  <option value="19">7 · Кошмар</option>
+                  <option value="20">8 · Непредсказуемый</option>
+                  <option value="21">9 · Невозможный</option>
+                </select></div>
+                <div><label for="botColor">Цвет против ИИ</label>
+                <select id="botColor"><option value="white">Белые</option><option value="black">Чёрные</option><option value="random">Случайный</option></select></div>
+              </div>
+              <label class="device-choice"><input type="checkbox" id="deviceOnly"> На двоих без интернета</label>
             </div>
           </div>
         </div>
       </section>
       <section id="game" hidden>
-        <div class="row">
-          <button id="leave">Главная</button><button id="flip">Перевернуть доску</button
-          ><button id="focusGame">Режим фокуса</button>
+        <div class="game-tools">
+          <button id="leave">Главная</button><small id="connectionLabel" role="status"></small>
+          <button id="flip">Перевернуть доску</button>
+          <button id="focusGame">Режим фокуса</button>
+          <button id="gameFullscreen">На весь экран</button>
         </div>
-        <small id="connectionLabel" role="status"></small>
         <div class="game-layout">
           <div class="board-column">
             <div class="player">
@@ -162,11 +149,11 @@
           </div>
           <div class="game-side">
             <div class="panel game-header">
-              <h3>NEX Chess</h3>
+              <h3 id="gameType">Chess</h3>
               <small id="botGoal" class="muted" hidden></small>
               <div id="status" class="status" aria-live="polite"></div>
             </div>
-            <div id="creatorControls" class="panel stack" hidden><strong>NEX Creator</strong><button id="creatorHint">Подсказка</button><button id="creatorWin">Автоматическая победа (демо)</button><small id="creatorFeedback" role="status"></small></div><div id="coachConsent" class="panel" hidden><label><input type="checkbox" id="coachAllow"> Разрешить создателю подсказки Stockfish в этой тренировочной партии</label><small>Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.</small></div><div id="assistanceNotice" class="panel" role="status" hidden></div>
+            <div id="creatorControls" class="panel stack" hidden><strong>Тренировка</strong><button id="creatorHint">Подсказка</button><button id="creatorWin">Автоматическая победа (демо)</button><small id="creatorFeedback" role="status"></small></div><div id="coachConsent" class="panel" hidden><label><input type="checkbox" id="coachAllow"> Разрешить создателю подсказки Stockfish в этой тренировочной партии</label><small>Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.</small></div><div id="assistanceNotice" class="panel" role="status" hidden></div>
             <div id="autoControls" class="panel" hidden>
               <strong>Автоигра · Bot vs Bot</strong>
               <div class="row"><button id="autoPause">Продолжить</button></div>
@@ -225,10 +212,10 @@
         <div id="historyList" class="stack"></div>
       </section>
       <section id="profile" hidden>
-        <h2>Профиль</h2>
+        <div class="strip"><h2>Профиль</h2><button id="adminOpen" hidden>Админ-панель</button></div>
         <div id="profileBody"></div>
         <div class="panel">
-          <h3 id="leagueHeading">Лиги NEX Chess</h3>
+          <h3 id="leagueHeading">Лиги Chess</h3>
           <div id="leagueBody"></div>
         </div>
         <div class="panel">
@@ -311,7 +298,8 @@
         <div class="panel">
           <h3>Анализ Stockfish</h3>
           <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
-          <button id="analyzeMove" style="width: 100%">Анализировать ход</button><button id="deepAnalyze" style="width:100%">Premium · Deep analysis</button>
+          <button id="compareMove" hidden>Сравнить ходы</button>
+          <div class="row"><button id="analyzeMove">Анализировать ход</button><button id="deepAnalyze">Глубокий анализ</button></div>
           <div id="analysisChart"></div>
           <button id="retryError" hidden>Исправить ошибку</button>
           <div id="retryArea" hidden>
@@ -322,7 +310,7 @@
         </div>
         <textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea
         ><button id="copyPgn">Копировать PGN</button><button id="downloadPgn">Скачать PGN</button
-        ><button id="copyFen">Копировать FEN</button><button id="closeReview">Закрыть</button>
+        ><button id="copyFen">Копировать FEN</button>
       </dialog>
       <dialog id="settingsDialog">
         <h3>Настройки интерфейса</h3>
@@ -331,12 +319,14 @@
             <option value="ru">Русский</option>
             <option value="en">English</option>
             <option value="uz">O‘zbekcha</option></select
-          ><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button
-          ><button id="motionToggle">Анимация</button><button id="boardTheme">Доска</button
-          ><button id="fullScreen">На весь экран</button>
+          ><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button>
+          <button id="motionToggle">Анимация</button><button id="fullScreen">На весь экран</button>
         </div>
+        <h3>Доска</h3>
+        <div id="boardTheme" role="group" aria-label="Доска"></div>
         <details id="audioMixer">
           <summary id="mixerTitle"></summary>
+          <div class="audio-quick"><button type="button" id="audioTest">Проверить звук</button><small id="audioQuickStatus" role="status"></small></div>
           <div id="mixerRows"></div>
           <label for="soundPicker" id="libraryTitle"></label>
           <div class="sound-library">
@@ -353,9 +343,9 @@
           <option value="smooth">Плавная</option></select
         ><button id="settingsClose" style="width: 100%; margin-top: 12px">Закрыть</button>
       </dialog>
-      <dialog id="premiumDialog"><h2>NEX Chess Premium ⭐</h2><p id="premiumStatus" role="status"></p><p id="premiumFeatures"></p><div class="stack" id="premiumPlans"></div><button id="premiumBuy" class="primary">Telegram · /premium</button><button id="premiumClose">×</button></dialog><dialog id="adminDialog" class="admin-dialog">
+      <dialog id="adminDialog" class="admin-dialog">
         <div class="row">
-          <h2>NEX Control Center</h2>
+          <h2>Chess · Админ-панель</h2>
           <button id="adminClose">Закрыть</button>
         </div>
         <p id="adminStatus" role="status"></p>
@@ -403,12 +393,24 @@
         </div>
       </dialog>
     </main>
-    <nav aria-label="Навигация">
-      <button data-tab="home" class="active">Главная</button
-      ><button data-tab="game" hidden>Партия</button><button data-tab="history">История</button
-      ><button data-tab="profile">Профиль</button><button data-tab="learn">Задачи</button
-      ><button data-tab="watch">Смотреть</button>
-    </nav>
+    <dialog id="question" aria-labelledby="questionTitle">
+      <form method="dialog">
+        <h2 id="questionTitle"></h2>
+        <p id="questionBody"></p>
+        <textarea readonly id="questionData" aria-label="FEN" hidden></textarea>
+        <div class="row">
+          <button value="cancel" id="questionNo" autofocus>Отмена</button>
+          <button value="yes" id="questionYes" class="primary">Подтвердить</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="joinDialog" aria-labelledby="joinHeading">
+      <h2 id="joinHeading">Войти по коду</h2>
+      <label for="joinCode">Код или ссылка</label>
+      <input id="joinCode" autocomplete="off" maxlength="512" autofocus />
+      <div class="row"><button id="cancelJoin">Отмена</button><button class="primary" id="join">Присоединиться</button></div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
     <dialog id="resultDialog" aria-labelledby="outcome">
       <button id="resultClose" aria-label="Закрыть"></button>
       <div id="celebrate" aria-hidden="true"></div>

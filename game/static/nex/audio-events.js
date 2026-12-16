@@ -102,8 +102,7 @@ const GameAudio = (() => {
     if (!old.draw_offer && s.draw_offer) play(31);
     if (!old.rematch_offer && s.rematch_offer) play(34);
     if (verb !== "cancel" && old.draw_offer === "mine" && !s.draw_offer && !s.result && !diff) play(33);
-    if (verb !== "cancel" && old.rematch_offer === "mine" && !s.rematch_offer && !s.rematch_room)
-      play(36);
+    if (verb !== "cancel" && old.rematch_offer === "mine" && !s.rematch_offer && !s.rematch_room) play(36);
     if (!old.rematch_room && s.rematch_room) play(35, s.id);
     if (diff > 0) {
       // Bot replies can arrive with our move in one response.
@@ -213,15 +212,9 @@ const GameAudio = (() => {
         localStorage.setItem(scope, JSON.stringify(stats));
       } catch {}
   }
-  function premium(active) {
-    if (active && !stats.premium && stats.premium !== undefined) play(86);
-    if (active !== stats.premium) remember({ premium: active });
-  }
   function profile(j) {
     const unlocked = j.achievements.filter((a) => a.unlocked);
-    const fresh = unlocked.filter(
-      (a) => a.newly_earned || (stats.earned && !stats.earned.includes(a.id))
-    );
+    const fresh = unlocked.filter((a) => a.newly_earned || (stats.earned && !stats.earned.includes(a.id)));
     if (fresh.some((a) => /^(games|wins|draws|friends|puzzles|rating)_/.test(a.id))) play(81);
     if (fresh.some((a) => !/^(games|wins|draws|friends|puzzles|rating)_/.test(a.id))) play(82, "", 680);
     if (j.streak >= 2 && j.streak > (stats.streak || 0)) play(90, j.recent[0]?.id, 1250);
@@ -237,10 +230,9 @@ const GameAudio = (() => {
       } catch {}
       for (const k of ["friends", "incoming", "earned"]) if (!Array.isArray(stats[k])) delete stats[k];
       if (!stats.earned) remember({ earned: j.earned || [] });
-      premium(!!j.premium?.active);
-    } else if (path === "premium") premium(!!j.active);
-    else if (path === "new" || path === "admin/auto/start") {
-      if (!j.moves.length) begin(j, !j.waiting && j.mode === "match");
+    } else if (path === "new" || path === "admin/auto/start") {
+      if (!j.moves.length || (j.mode === "bot" && j.color === "black" && j.moves.length === 1))
+        begin(j, !j.waiting && j.mode === "match");
     } else if (path === "join") {
       if (!j.moves.length) begin(j, !j.waiting);
     } else if (path === "profile") profile(j);
@@ -257,7 +249,12 @@ const GameAudio = (() => {
     else if (path.endsWith("/hint")) play(39);
     else if (/\/analysis\/(move|deep)$/.test(path)) play(40);
     else if (/^(challenges|puzzles)\/[^/]+\/move$/.test(path) && typeof j.correct === "boolean") {
-      play(j.correct ? 87 : 88);
+      if (j.daily && j.correct) {
+        if (stats.daily !== j.daily) {
+          remember({ daily: j.daily });
+          play(86, j.daily, 220);
+        }
+      } else play(j.correct ? 87 : 88);
       if (j.record) play(89, j.id, 570);
     } else if (path.endsWith("/retry/move")) play(j.correct ? 76 : 88);
     else if (path.endsWith("/draw") && data?.action === "decline") play(33);
@@ -283,7 +280,7 @@ const GameAudio = (() => {
         !b ||
         b.disabled ||
         b.matches(
-          ".sq,[data-tab],#soundToggle,#audition,#themeToggle,#settingsOpen,[data-mode],#leave,#openProfile,#historyLink,#openLearn"
+          ".sq,[data-tab],#soundToggle,#audition,#themeToggle,#settingsOpen,[data-mode],#leave,#openProfile,#audioTest,#boardTheme button"
         )
       )
         return;

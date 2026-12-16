@@ -83,6 +83,11 @@ def mobile(s):
     p.click("#analyzeMove")
     p.wait_for_function("analyses.has(1)")
     assert p.locator("#analysisChart circle").count() == 1
+    p.click("#deepAnalyze")
+    p.wait_for_function("analyses.get(1)?.deep && comparing && !analysisBusy")
+    assert p.locator("#reviewBoard .arrows path").count()
+    p.click("#compareMove")
+    assert not p.evaluate("comparing")
     p.click("#reviewAuto")
     p.wait_for_function("reviewIndex===4")
     p.click("#reviewX")
@@ -90,8 +95,10 @@ def mobile(s):
     p.wait_for_timeout(350)
     assert p.evaluate("shown.length===1")
     p.click("#negotiation button")
+    p.click("#questionYes")
     p.wait_for_function("!busy && !state.result && !state.moves.length")
     p.click("#resign")
+    p.click("#questionYes")
     p.wait_for_selector("#resultDialog[open]")
     p.click("#resultHome")
     p.click("#openProfile")
@@ -151,17 +158,22 @@ def online(s):
     b.reload()
     b.wait_for_function("state?.moves.length===2")
     a.click("#negotiation button")
+    a.click("#questionYes")
     b.wait_for_function("state.draw_offer==='incoming'")
     b.locator("#negotiation button").first.click()
+    b.click("#questionYes")
     for p in (a, b):
         p.wait_for_selector("#resultDialog[data-kind=draw][open]")
     a.click("#resultRematch")
+    a.click("#questionYes")
     b.wait_for_function("state.rematch_offer==='incoming'")
     b.click("#resultRematch")
+    b.click("#questionYes")
     for p in (a, b):
         p.wait_for_function("!busy && !state.result && !state.waiting")
     assert a.evaluate("state.id") == b.evaluate("state.id")
     a.click("#resign")
+    a.click("#questionYes")
     a.wait_for_selector("#resultDialog[data-kind=loss][open]")
     b.wait_for_selector("#resultDialog[data-kind=win][open]")
     a.context.close()
@@ -189,8 +201,8 @@ def rated(s):
     a.click("#friendDialog button")
     for p in (a, b):
         p.click("[data-tab=home]")
-        p.click(".advanced summary")
-        p.select_option("#increment", "2")
+        p.click("#moreTime")
+        p.fill("#increment", "2")
         p.check("#rated")
         p.click("[data-mode=match]")
         p.wait_for_function("!!state && !busy")
@@ -204,6 +216,7 @@ def rated(s):
     for p in (a, b):
         p.wait_for_function("!busy && state.moves.length===2")
     b.click("#resign")
+    b.click("#questionYes")
     a.wait_for_selector("#resultDialog[open]")
     assert a.evaluate("state.people.white.delta===16 && state.people.black.delta===-16")
     assert "+16" in a.inner_text("#duo")
@@ -221,6 +234,7 @@ def rated(s):
 
 def owner(s):
     p = s.page(8261666607)
+    p.click("#openProfile")
     p.click("#adminOpen")
     p.wait_for_selector("#adminTable table, #adminTable tr")
     shot(p, "admin")
@@ -242,16 +256,22 @@ def owner(s):
 
 def special(s):
     p = s.page(175, name="Test", width=412, height=880, touch=True)
+    p.evaluate("savePref('theme','dark');updatePrefs()")
     p.click("#settingsOpen")
-    for button in ["themeToggle", "soundToggle", "boardTheme", "fullScreen"]:
+    for button in [
+        "themeToggle",
+        "soundToggle",
+        "boardTheme button:nth-child(2)",
+        "fullScreen",
+    ]:
         p.click("#" + button)
     assert p.evaluate(
         "tg.isFullscreen && document.body.classList.contains('light-theme')"
     )
     p.click("#settingsClose")
-    p.click(".advanced summary")
+    p.click("#moreTime")
     assert p.is_visible("#increment")
-    p.click(".advanced summary")
+    p.click("#moreTime")
     p.click("#homeBoard [aria-label=e2]")
     p.click("#homeBoard [aria-label=e4]")
     p.click("#quickLocal")
@@ -266,6 +286,7 @@ def special(s):
     p.click("#flip")
     shot(p, "castle-light")
     p.click("#resign")
+    p.click("#questionYes")
     p.click("#resultNew")
     p.wait_for_function("!busy && state.moves.length===0")
     moves(p, "a2a4", "h7h5", "a4a5", "h5h4", "a5a6", "h4h3", "a6b7", "h3g2")
@@ -277,9 +298,11 @@ def special(s):
     p.wait_for_function("!busy && state.moves.length===9")
     assert p.evaluate("pieceNodes.get('a8').p==='N'")
     p.click("#leave")
+    p.click("#questionYes")
     p.click("#resumeGame")
     p.wait_for_function("tab==='game' && !busy")
     p.click("#resign")
+    p.click("#questionYes")
     p.click("#resultClose")
     p.click("[data-tab=home]")
     p.click("[data-mode=bot]")
@@ -308,7 +331,7 @@ def languages(s):
         p.evaluate("lang=>localStorage.setItem('nex-language',lang)", lang)
         p.reload()
         p.wait_for_function("authReady")
-        for tab in ["home", "profile", "learn", "history", "watch"]:
+        for tab in ["home", "profile", "learn", "history", "home", "watch"]:
             p.click("[data-tab=" + tab + "]")
             p.wait_for_timeout(380)
             shot(p, lang + "-" + tab)
@@ -320,6 +343,7 @@ def languages(s):
         p.click("[data-mode=local]")
         p.wait_for_function("!busy && state")
         p.click("#resign")
+        p.click("#questionYes")
         p.wait_for_selector("#resultDialog[open]")
         shot(p, lang + "-result")
         assert not p.evaluate("/[а-яё]/i.test($('resultDialog').innerText)")

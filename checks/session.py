@@ -1,4 +1,4 @@
-"""Run Daphne against disposable data only."""
+"""Real ASGI and disposable data. On Windows, use a subprocess-capable event loop for Stockfish."""
 
 import hmac
 import json
@@ -74,6 +74,10 @@ def server():
             "RENDER_EXTERNAL_HOSTNAME": "",
             "PYTHONUNBUFFERED": "1",
         }
+        if os.name == "nt":
+            # Spawn the interpreter itself. Terminating a venv launcher can leave
+            # its child holding the SQLite database and test port on Windows.
+            env["PYTHONPATH"] = os.pathsep.join(sys.path)
         url = f"http://127.0.0.1:{port}"
         OUTPUT.mkdir(parents=True, exist_ok=True)
         log = OUTPUT / "browser-server.log"
@@ -87,6 +91,21 @@ def server():
         with log.open("w") as stream:
             child = subprocess.Popen(
                 [
+                    sys._base_executable,
+                    "-m",
+                    "uvicorn",
+                    "config.asgi:application",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                    "--loop",
+                    "asyncio",
+                    "--lifespan",
+                    "off",
+                ]
+                if os.name == "nt"
+                else [
                     sys.executable,
                     "-m",
                     "daphne",
@@ -168,7 +187,7 @@ class Session:
             storage_state=storage,
             base_url=self.url,
         )
-        browser_context.set_default_timeout(9000)
+        browser_context.set_default_timeout(18000)
         if http_only:
             browser_context.route_web_socket("**/ws/**", lambda ws: ws.close())
         if uid:
@@ -189,7 +208,13 @@ class Session:
             """
             )
         page = browser_context.new_page()
-        page.on("pageerror", lambda error: self.errors.append((page.url, str(error))))
+        page.on(
+            "pageerror",
+            lambda error: (
+                print(error.stack, flush=True),
+                self.errors.append((page.url, str(error))),
+            ),
+        )
         page.on("websocket", lambda socket: self.sockets.append(socket.url))
         page.on(
             "response",
@@ -197,11 +222,17 @@ class Session:
                 self.responses.append((r.status, r.url)) if r.status >= 400 else None
             ),
         )
+        page.on(
+            "dialog",
+            lambda dialog: (
+                self.errors.append(("native dialog", dialog.message)),
+                dialog.dismiss(),
+            ),
+        )
         page.goto(path, wait_until="domcontentloaded")
         page.wait_for_function(
             "typeof authReady!=='undefined' && authReady && (state || document.querySelector('#homeBoard .sq'))"
         )
-        page.on("dialog", lambda dialog: dialog.accept())
         page.evaluate("document.fonts.ready")
         return page
 

@@ -21,11 +21,39 @@ let state = null,
   tab = "home",
   generation = 0,
   authReady = false;
+let offlineShell = !!document.body.dataset.offline,
+  lastError = "";
 const error = (e) => {
-  if(e) NexAudio.play(75);
-  $("error").textContent = e?.message || String(e || "");
+  const raw = e?.message || String(e || "");
+  const message = /https?:\/\//i.test(raw) ? tr("Нет соединения с сервером.") : raw;
+  $("error").textContent = message;
+  if (!message) {
+    lastError = "";
+    return;
+  }
+  if (message !== lastError && !$("question").open) {
+    lastError = message;
+    NexAudio.play(75);
+    ask(message, "Закрыть", null).then(() => {
+      if (lastError === message) {
+        $("error").textContent = "";
+        lastError = "";
+      }
+    });
+  }
 };
 async function api(path, data) {
+  if (
+    (path === "new" &&
+      data?.mode === "local" &&
+      (data.device || offlineShell || $("deviceOnly").checked || !navigator.onLine)) ||
+    path.startsWith("room/device-")
+  )
+    return DeviceGame.handle(path, data);
+  if (offlineShell) {
+    if (path === "history") return { games: [] };
+    throw Error(tr("Нет соединения с сервером."));
+  }
   const opts = {
     credentials: "same-origin",
     cache: "no-store",
@@ -41,17 +69,16 @@ async function api(path, data) {
   opts.signal = controller.signal;
   const timer = setTimeout(() => controller.abort(), 30000);
   let r;
-  const loading = ["profile","puzzles","history","leagues","admin/catalog"].includes(path)
-    ?setTimeout(()=>NexAudio.play(78),650):null;
+  const loading = ["profile", "puzzles", "history", "leagues", "admin/catalog"].includes(path)
+    ? setTimeout(() => NexAudio.play(78), 650)
+    : null;
   const t0 = performance.now();
   try {
     r = await fetch("/api/" + path, opts);
     latency = Math.round(performance.now() - t0);
   } catch (e) {
     throw Error(
-      e.name === "AbortError"
-        ? tr("Сервер не ответил. Повтори попытку.")
-        : tr("Нет соединения с сервером.")
+      e.name === "AbortError" ? tr("Сервер не ответил. Повтори попытку.") : tr("Нет соединения с сервером.")
     );
   } finally {
     clearTimeout(timer);
@@ -63,7 +90,7 @@ async function api(path, data) {
   } catch (e) {
     throw Error(tr("Ошибка сервера (") + r.status + ")");
   }
-  if (!r.ok) throw Error(tr(j.error) || tr("Ошибка ") + r.status);
+  if (!r.ok) throw Error(tr(j.error || j.message) || tr("Ошибка ") + r.status);
   try {
     GameAudio.response(path, data, j);
   } catch (error) {
@@ -73,24 +100,43 @@ async function api(path, data) {
   return localizeData(j);
 }
 function page(next) {
+  if (offlineShell && !["home", "game", "history"].includes(next)) {
+    error(tr("Нет соединения с сервером."));
+    return;
+  }
   document.body.classList.toggle("in-game", next === "game" && !!state);
   if (next !== "game") stopAuto();
-  if (next !== "game") document.body.classList.remove("focus-game");
+  if (next !== "game") {
+    document.body.classList.remove("focus-game");
+    $("focusGame").setAttribute("aria-pressed", "false");
+  }
   if (next === "game" && !state) next = "home";
-  if (next === "home" && authReady) dashboard();
+  if (next === "home" && authReady) {
+    DeviceGame.refresh();
+    if (!offlineShell && navigator.onLine) dashboard();
+    else if (offlineShell && navigator.onLine && document.body.dataset.backOnline) {
+      location.reload();
+      return;
+    }
+  }
   window.scrollTo(0, 0);
   if (next !== "game") {
     cancelDrag(false);
     stopAnimation();
   }
-  GameAudio.navigate(tab,next,state);
+  GameAudio.navigate(tab, next, state);
   tab = next;
+  syncHost();
   for (const n of ["home", "game", "history", "profile", "learn", "watch"]) $(n).hidden = n !== next;
-  document
-    .querySelectorAll("[data-tab]")
-    .forEach((x) => x.classList.toggle("active", x.dataset.tab === next));
+  document.querySelectorAll("[data-tab]").forEach((x) => {
+    const on = x.dataset.tab === (next === "game" ? "home" : next);
+    x.classList.toggle("active", on);
+    if (on) x.setAttribute("aria-current", "page");
+    else x.removeAttribute("aria-current");
+  });
   if (next === "history") loadHistory();
   if (next === "game") {
+    renderKey = "";
     render();
     tryPremove();
     refreshConnection();
@@ -115,11 +161,19 @@ function page(next) {
   if (next === "watch") loadWatch();
   else watchId = "";
 }
-function accept(s,verb="") {
+function accept(s, verb = "") {
   if (s.mode !== "demo" || s.result) stopAuto();
   const previous = state,
     same = previous?.id === s.id;
-  if(!same||previous.moves.length!==s.moves.length||s.result||previous.coach_allowed!==s.coach_allowed){$("creatorFeedback").textContent="";clearHintMarks()}
+  if (
+    !same ||
+    previous.moves.length !== s.moves.length ||
+    s.result ||
+    previous.coach_allowed !== s.coach_allowed
+  ) {
+    $("creatorFeedback").textContent = "";
+    clearHintMarks();
+  }
   if (!same && $("resultDialog").open) $("resultDialog").close();
   if (same && (previous.moves.length > s.moves.length || (previous.result && !s.result))) return;
   const predicted = preview;
@@ -134,7 +188,6 @@ function accept(s,verb="") {
     if ($("promote").open) $("promote").close();
     flipped = s.color === "black";
   }
-  document.querySelector("[data-tab=game]").hidden = false;
   state = s;
   received = Date.now();
   const delta = same ? s.moves.length - previous.moves.length : 0;
@@ -149,8 +202,11 @@ function accept(s,verb="") {
     }
     if ($("promote").open) $("promote").close();
   }
-  GameAudio.transition(previous,s,verb);
-  if (s.result && premove) {premove=null; NexAudio.play(38)}
+  GameAudio.transition(previous, s, verb);
+  if (s.result && premove) {
+    premove = null;
+    NexAudio.play(38);
+  }
   if (same && !previous.result && s.result) {
     queueResult(s);
   }
@@ -159,7 +215,8 @@ function accept(s,verb="") {
     if (tab === "game" && frames.length && paintedFen && placement(paintedFen) !== placement(s.fen))
       animateFrames(frames);
   }
-  render();
+  renderKey = tab === "game" ? renderKey : "";
+  if (tab === "game") render();
   syncSocket();
   tryPremove();
 }
@@ -178,32 +235,46 @@ function parse(fen) {
   return out;
 }
 
+// Hand-drawn silhouettes share the same plinth and visual weight.
+const foot = '<path d="M25 76Q19 77 18 87H82Q81 77 75 76Z"/><path d="M27 76h46" fill="none"/>';
 const pieceShapes = {
-  p: '<circle cx="50" cy="27" r="13"/><path d="M40 40h20c-2 15 5 23 13 31l3 8H24l3-8c8-8 15-16 13-31Z"/><path d="M23 79h54l4 9H19Z"/>',
-  r: '<path d="M23 17h14v12h7V17h12v12h7V17h14v25l-9 8v21l9 8v9H23v-9l9-8V50l-9-8Z"/><path d="M32 50h36M32 71h36M24 80h52" fill="none"/>',
-  n: '<path d="M26 78c0-16 5-25 20-36l-17 4-10-10 19-20 5-10 9 8c22 0 30 17 28 39l-6 25Z"/><path d="M25 78h52l5 10H20Z"/><path d="M41 29h3M54 18c11 7 16 19 14 32" fill="none"/>',
-  b: '<path d="M50 9c13 10 22 20 22 32 0 11-9 18-17 20l11 12 10 7v8H24v-8l10-7 11-12c-8-2-17-9-17-20 0-12 9-22 22-32Z"/><path d="M50 23l-9 17M33 72h34M25 80h50" fill="none"/>',
-  q: '<circle cx="19" cy="24" r="5"/><circle cx="39" cy="17" r="5"/><circle cx="61" cy="17" r="5"/><circle cx="81" cy="24" r="5"/><path d="M19 30l12 40h38l12-40-17 14-3-21-11 20-11-20-3 21Z"/><path d="M31 70h38l9 10v8H22v-8Z"/><path d="M32 63h36M23 80h54" fill="none"/>',
-  k: '<path d="M50 8v24M39 19h22" fill="none" stroke-width="7"/><path d="M50 33c-17-17-32-9-32 6 0 13 11 23 18 28h28c7-5 18-15 18-28 0-15-15-23-32-6Z"/><path d="M36 67h28l12 13v8H24v-8Z"/><path d="M50 34v30M25 80h50" fill="none"/>',
+  p: '<path d="M27 79c0-7 7-10 10-17l5-16c-14-9-8-28 8-28s22 19 8 28l5 16c3 7 10 10 10 17Z"/><path d="M37 48h26M31 74h38" fill="none"/><path d="M26 78H74L77 87H23Z"/>',
+  r:
+    '<path d="M19 14h14v12h10V14h14v12h10V14h14v26l-12 9 2 17 6 10H23l6-10 2-17-12-9Z"/><path fill="none" d="M21 40h58M31 49h38M30 66h40"/>' +
+    foot,
+  n:
+    '<path d="M24 76q1-12 15-20c9-5 12-9 12-17l-10 4-13 12-12-3-1-10 15-19 6-3-3-12 13 8C69 14 83 33 78 76Z"/><path d="M49 21q22 10 19 43M25 45l-3 2M26 75h48" fill="none"/><path d="m34 31 5-2" fill="none" stroke-width="5"/>' +
+    foot,
+  b:
+    '<circle cx="50" cy="13" r="6"/><path d="M50 19C41 27 27 35 28 48q1 8 11 13l-11 15h44L61 61q10-5 11-13c1-13-13-21-22-29Z"/><path d="M60 29 48 45M37 60h26M33 66h34" fill="none"/>' +
+    foot,
+  q:
+    '<path d="m15 28 17 17 0-26 12 21 6-24 6 24 12-21v26l17-17-15 35 4 13H26l4-13Z"/><circle cx="15" cy="25" r="5"/><circle cx="32" cy="16" r="5"/><circle cx="50" cy="11" r="5"/><circle cx="68" cy="16" r="5"/><circle cx="85" cy="25" r="5"/><path d="M27 56q23-8 46 0M30 63h40M30 69h40" fill="none"/>' +
+    foot,
+  k:
+    '<path d="M50 8v19M41 16h18" stroke-width="6"/><path d="M38 36q0-11 12-11t12 11l-12 22Z"/><path d="M50 50C45 29 15 23 16 43c0 10 12 17 15 21l-4 12h46l-4-12c3-4 15-11 15-21C85 23 55 29 50 50Z"/><path d="M31 63q19-7 38 0M31 70q19-6 38 0M50 49v9" fill="none"/>' +
+    foot,
 };
+const pieceCache = new Map();
 const NS = "http://www.w3.org/2000/svg";
 function makePiece(p) {
+  if (pieceCache.has(p)) return pieceCache.get(p).cloneNode(true);
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("aria-hidden", "true");
   const white = p === p.toUpperCase();
   const group = document.createElementNS(NS, "g");
-  group.setAttribute("fill", white ? "#fff9e9" : "#343b3c");
-  group.setAttribute("stroke", white ? "#353c38" : "#101617");
+  group.setAttribute("fill", white ? "#fffdf5" : "#222b30");
+  group.setAttribute("stroke", white ? "#253033" : "#101d22");
   group.setAttribute("stroke-width", "3.5");
   group.setAttribute("stroke-linecap", "round");
   group.setAttribute("stroke-linejoin", "round");
   group.innerHTML = pieceShapes[p.toLowerCase()];
   if (!white)
-    for (const detail of group.querySelectorAll('[fill="none"]'))
-      detail.setAttribute("stroke", "#9ba3a1");
+    for (const detail of group.querySelectorAll('[fill="none"]')) detail.setAttribute("stroke", "#bec6be");
   svg.append(group);
-  return svg;
+  pieceCache.set(p, svg);
+  return svg.cloneNode(true);
 }
 let cells = new Map(),
   pieceLayer = null,
@@ -302,17 +373,12 @@ function markers(fen, last, interactive) {
     );
     el.classList.toggle("target", targets.has(sq));
     el.classList.toggle("capture", capture);
-    el.classList.toggle(
-      "checked",
-      interactive && state.check && p === (state.turn === "white" ? "K" : "k")
-    );
+    el.classList.toggle("checked", interactive && state.check && p === (state.turn === "white" ? "K" : "k"));
     el.setAttribute("aria-pressed", String(interactive && selected === sq));
     el.setAttribute(
       "aria-label",
       sq +
-        (p
-          ? " " + (p === p.toUpperCase() ? tr("белый") : tr("чёрный")) + " " + names[p.toLowerCase()]
-          : "") +
+        (p ? " " + (p === p.toUpperCase() ? tr("белый") : tr("чёрный")) + " " + names[p.toLowerCase()] : "") +
         (capture ? tr(", можно взять") : targets.has(sq) ? tr(", доступный ход") : "")
     );
   }
@@ -324,7 +390,7 @@ function reducedMotion() {
   return pref("motion", matchMedia("(prefers-reduced-motion:reduce)").matches ? "off" : "on") === "off";
 }
 function transform(x, y, unit = "%") {
-  return "translate3d(" + x + unit + "," + y + unit + ",0)";
+  return "translate(" + x + unit + "," + y + unit + ")";
 }
 function homeTransform(item) {
   return transform(item.x * 100, item.y * 100);
@@ -448,7 +514,13 @@ function paint(fen, paths = [], last = "", interactive = true) {
         const el = item.el;
         el.classList.add("removed");
         el.removeAttribute("data-square");
-        el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 115 })
+        el.animate(
+          [
+            { opacity: 1, scale: "1" },
+            { opacity: 0, scale: ".58" },
+          ],
+          { duration: 160, easing: "ease-out" }
+        )
           .finished.catch(() => {})
           .finally(() => el.remove());
       } else item.el.remove();
@@ -504,9 +576,7 @@ function animateFrames(frames) {
         },
         reducedMotion()
           ? 0
-          : Math.round(
-              230 * ({ fast: 0.68, normal: 1, smooth: 1.45 }[pref("anim-speed", "normal")] || 1)
-            )
+          : Math.round(230 * ({ fast: 0.68, normal: 1, smooth: 1.45 }[pref("anim-speed", "normal")] || 1))
       );
     } else {
       visualTimer = null;
@@ -566,12 +636,11 @@ function clocks() {
     ["top", flipped ? "white" : "black"],
     ["bottom", flipped ? "black" : "white"],
   ]) {
-    const active =
-      !state.waiting && !state.result && (preview ? state.turn !== color : state.turn === color);
+    const active = !state.waiting && !state.result && (preview ? state.turn !== color : state.turn === color);
     let ms = state[color + "_ms"];
-    if (active && !preview){
+    if (active && !preview) {
       ms -= Date.now() - received;
-      if(tab==="game")GameAudio.clock(state,ms,pref("low-time","on")==="on");
+      if (tab === "game") GameAudio.clock(state, ms, pref("low-time", "on") === "on");
     }
     const value = state.seconds ? format(ms) : "∞",
       key = value + ":" + active + ":" + pref("low-time", "on") + ":" + !!state.result;
@@ -588,7 +657,6 @@ function clocks() {
 }
 function render() {
   if (!state) return;
-  drawBoard();
   clocks();
   const uiKey = JSON.stringify([
     state.id,
@@ -616,6 +684,7 @@ function render() {
     premove,
   ]);
   if (renderKey === uiKey) return;
+  drawBoard();
   renderKey = uiKey;
   playerCards();
   $("status").textContent = preview
@@ -638,24 +707,20 @@ function render() {
           : (state.turn === "white" ? tr("Ход белых") : tr("Ход чёрных")) +
             (state.check ? tr(" · Шах") : "") +
             (state.mode !== "local" && state.color === state.turn ? tr(" · Твой ход") : "");
-  $("invitePanel").hidden = !state.waiting;
+  $("gameType").textContent = state.device ? tr("На устройстве") : tr(modeText[state.mode] || "Chess");
+  $("invitePanel").hidden = !state.waiting || state.mode !== "friend";
   $("roomCode").value = state.id;
+  $("resign").hidden = !!state.result;
   $("resign").disabled = !!state.result || busy;
-  $("resign").textContent = state.waiting ? tr("Отменить поиск") : tr("Сдаться / завершить");
+  $("resign").textContent = state.waiting
+    ? tr("Отменить поиск")
+    : tr(state.mode === "local" ? "Завершить" : "Сдаться");
   $("claimDraw").hidden = !state.claim_draw || !!state.result;
   $("claimDraw").disabled = busy;
   const key = state.id + ":" + state.moves.length;
   if (moveListKey !== key) {
     moveListKey = key;
-    const list = $("moves");
-    list.replaceChildren();
-    for (let i = 0; i < state.moves.length; i += 2)
-      for (const text of [String(i / 2 + 1) + ".", state.moves[i], state.moves[i + 1] || ""]) {
-        const e = document.createElement("span");
-        e.textContent = text;
-        list.append(e);
-      }
-    list.scrollTop = list.scrollHeight;
+    moveList();
   }
   renderNegotiation();
   renderExtras();
@@ -699,7 +764,7 @@ function choose(sq) {
   }
   const p = parse(state.fen)[sq],
     own = p && (p === p.toUpperCase()) === (state.turn === "white");
-  if(selected&&!own)NexAudio.play(20);
+  if (selected && !own) NexAudio.play(20);
   selected = own && selected !== sq ? sq : "";
   drawBoard();
 }
@@ -716,8 +781,10 @@ async function action(fn) {
   } finally {
     busy = false;
     generation++;
-    document.querySelectorAll("[data-mode],#join").forEach((b) => (b.disabled = false));
-    if (state) render();
+    document
+      .querySelectorAll("[data-mode],#join")
+      .forEach((b) => (b.disabled = offlineShell && b.dataset.mode !== "local"));
+    if (state && tab === "game") render();
     tryPremove();
   }
 }
@@ -731,10 +798,11 @@ function play(move) {
     selected = "";
     drawBoard();
     $("status").textContent = state.mode === "bot" ? tr("Компьютер думает…") : tr("Ход отправляется…");
-    GameAudio.predict(state,move,parse(state.fen));
+    GameAudio.predict(state, move, parse(state.fen));
     if (pref("haptics", "on") === "on")
       try {
-        tg?.HapticFeedback?.impactOccurred("light");
+        if (tg?.HapticFeedback?.impactOccurred) tg.HapticFeedback.impactOccurred("light");
+        else navigator.vibrate?.(12);
       } catch (e) {}
     try {
       accept(await api("room/" + id + "/move", { move, ply }));
@@ -756,6 +824,8 @@ function start(mode, opening = "") {
       seconds = custom.value ? Math.round(Number(custom.value) * 60) : Number($("time").value);
     if (custom.value && (!custom.checkValidity() || !Number.isFinite(seconds)))
       throw Error(tr("Укажи время от 1 до 180 минут."));
+    if (seconds && (!$("increment").checkValidity() || !$("increment").value))
+      throw Error(tr("Добавление от 0 до 60 секунд"));
     accept(
       await api("new", {
         mode,
@@ -763,6 +833,7 @@ function start(mode, opening = "") {
         increment: seconds ? Number($("increment").value) : 0,
         rated: mode === "match" && $("rated").checked,
         level: Number($("level").value),
+        color: mode === "bot" && !opening ? $("botColor").value : "white",
       })
     );
     page("game");
@@ -771,13 +842,14 @@ function start(mode, opening = "") {
   });
 }
 function extract(value) {
-  return (
-    value.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0] || value.trim()
-  );
+  return value.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0] || value.trim();
 }
 function join(value) {
   action(async () => {
-    accept(await api("join", { id: extract(value) }));
+    const code = extract(value);
+    if (!code) throw Error(tr("Неверный код комнаты"));
+    accept(await api("join", { id: code }));
+    $("joinDialog").close();
     page("game");
   });
 }
@@ -789,7 +861,7 @@ $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(invitation());
     NexAudio.play(77);
-    $("status").textContent = tr("Ссылка скопирована");
+    success("Ссылка скопирована");
   } catch (e) {
     $("roomCode").select();
     error(tr("Скопируй код вручную"));
@@ -797,18 +869,21 @@ $("copy").onclick = async () => {
 };
 $("share").onclick = () => {
   const link = invitation();
-  if (tg?.initData && tg.openTelegramLink){
+  if (tg?.initData && tg.openTelegramLink) {
     tg.openTelegramLink(
       "https://t.me/share/url?url=" +
         encodeURIComponent(link) +
         "&text=" +
-        encodeURIComponent(tr("Сыграем в NEX Chess?"))
+        encodeURIComponent(tr("Сыграем в Chess?"))
     );
     NexAudio.play(61);
   } else if (navigator.share)
-    navigator.share({ title: "NEX Chess", url: link }).then(()=>NexAudio.play(61)).catch((e) => {
-      if (e.name !== "AbortError") $("copy").click();
-    });
+    navigator
+      .share({ title: "Chess", url: link })
+      .then(() => NexAudio.play(61))
+      .catch((e) => {
+        if (e.name !== "AbortError") $("copy").click();
+      });
   else $("copy").click();
 };
 $("flip").onclick = () => {
@@ -817,21 +892,33 @@ $("flip").onclick = () => {
   flipped = !flipped;
   render();
 };
-$("leave").onclick = () => page("home");
+$("leave").onclick = () => navigate("home");
 $("join").onclick = () => join($("joinCode").value);
 $("cancelPromotion").onclick = () => $("promote").close();
-$("resign").onclick = () => {
-  if (confirm(state.waiting ? tr("Отменить поиск?") : tr("Завершить эту партию?")))
-    action(async () => accept(await api("room/" + state.id + "/resign", {})));
+$("resign").onclick = async () => {
+  const current = state;
+  if (
+    await ask(
+      current.waiting ? "Отменить поиск?" : "Завершить партию?",
+      current.waiting ? "Отменить поиск" : "Завершить",
+      "Продолжить игру"
+    )
+  ) {
+    if (state?.id === current.id && !state.result && state.waiting === current.waiting)
+      action(async () => accept(await api("room/" + current.id + "/resign", {})));
+  }
 };
-$("claimDraw").onclick = () =>
-  action(async () => accept(await api("room/" + state.id + "/claim-draw", {})));
+$("claimDraw").onclick = async () => {
+  const id = state.id;
+  if ((await ask("Требовать ничью по правилам")) && state?.id === id && state.claim_draw)
+    action(async () => accept(await api("room/" + id + "/claim-draw", {})));
+};
 document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => start(b.dataset.mode)));
-document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => page(b.dataset.tab)));
+document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => navigate(b.dataset.tab)));
 async function loadHistory() {
   try {
-    const j = await api("history");
-    historyCache = j.games;
+    const j = navigator.onLine ? await api("history") : { games: [] };
+    historyCache = [...DeviceGame.history(), ...j.games];
     renderHistory();
   } catch (e) {
     error(e);
@@ -863,7 +950,7 @@ function renderNegotiation() {
   const send = (kind, verb) =>
     action(async () => {
       const s = await api("room/" + state.id + "/" + kind, { action: verb });
-      accept(s,verb);
+      accept(s, verb);
       if (s.rematch_room) await followRematch(s.rematch_room);
     });
   if ($("resultDialog").open)
@@ -877,7 +964,8 @@ function renderNegotiation() {
             : "Реванш"
       )
     );
-  const add = (text, kind, verb) => n.append(btn(text, () => send(kind, verb)));
+  const add = (text, kind, verb) =>
+    n.append(btn(text, () => requestOffer(kind, verb, () => send(kind, verb))));
   if (state.result && !state.waiting && state.result !== "aborted" && state.mode !== "demo") {
     n.hidden = false;
     if (state.rematch_room) {
@@ -907,7 +995,6 @@ function renderNegotiation() {
 function profileView(p, own) {
   const box = node("div", undefined, "panel");
   box.append(profileDetail(p, own));
-  if(p.creator){const badges=node("div",undefined,"creator-badges");badges.append(node("strong","♛ NEX Creator"),node("strong","◆ Founder"),node("strong","⭐ Lifetime Premium"));box.prepend(badges)}else if(p.premium||(own&&premiumActive()))box.prepend(node("strong","⭐ NEX Premium","premium-label"));
   const medals = node("details");
   if (own) {
     const code = node("input");
@@ -921,6 +1008,7 @@ function profileView(p, own) {
         try {
           await navigator.clipboard.writeText(p.code);
           NexAudio.play(77);
+          success("Код скопирован");
         } catch (e) {
           code.select();
           error(tr("Скопируй код вручную"));
@@ -937,10 +1025,7 @@ function profileView(p, own) {
   for (const a of p.achievements) {
     const item = node("div", undefined, "medal" + (a.unlocked ? "" : " locked")),
       info = node("div");
-    info.append(
-      node("strong", a.title),
-      node("small", a.description + " · " + a.progress + "/" + a.target)
-    );
+    info.append(node("strong", a.title), node("small", a.description + " · " + a.progress + "/" + a.target));
     const progress = node("progress");
     progress.max = a.target;
     progress.value = a.progress;
@@ -1009,8 +1094,6 @@ $("addFriend").onclick = () =>
     $("friendCode").value = "";
     await loadProfile();
   });
-$("openProfile").onclick = () => page("profile");
-$("openLearn").onclick = () => page("learn");
 let activeLesson = null,
   lessonSelection = "",
   lessonDone = false,
@@ -1039,9 +1122,7 @@ function drawLesson() {
   const pos = parse(l.fen),
     targets = lessonDone
       ? []
-      : l.legal
-          .filter((m) => m.startsWith(lessonSelection) && lessonSelection)
-          .map((m) => m.slice(2, 4));
+      : l.legal.filter((m) => m.startsWith(lessonSelection) && lessonSelection).map((m) => m.slice(2, 4));
   for (let r = 8; r >= 1; r--)
     for (const f of "abcdefgh") {
       const sq = f + r,
@@ -1138,23 +1219,14 @@ function savePref(key, value) {
     localStorage.setItem(key, value);
   } catch (e) {}
 }
-let premiumState = {active:false,expires:null};
-function premiumActive(){return !!premiumState.active && (premiumState.creator===true||Date.parse(premiumState.expires)>Date.now())}
-const premiumThemes=["midnight","ruby","ocean","gold"];
 function updatePrefs() {
-  document.body.classList.toggle("light-theme", pref("theme", "dark") === "light");
+  applyTheme();
   document.body.classList.toggle("no-motion", pref("motion", "on") === "off");
   $("soundToggle").textContent = tr("Звук: ") + (NexAudio.enabled ? tr("вкл") : tr("выкл"));
-  $("motionToggle").textContent =
-    tr("Анимация: ") + (pref("motion", "on") === "on" ? tr("вкл") : tr("выкл"));
-  for (const b of document.querySelectorAll(".board")) {
-    b.classList.toggle("wood", pref("board", "green") === "wood");
-    b.classList.toggle("blue", pref("board", "green") === "blue");
-    for(const theme of premiumThemes)b.classList.toggle(theme,premiumActive()&&pref("board","green")===theme);
-  }
+  $("motionToggle").textContent = tr("Анимация: ") + (pref("motion", "on") === "on" ? tr("вкл") : tr("выкл"));
 }
 $("themeToggle").onclick = () => {
-  savePref("theme", pref("theme", "dark") === "dark" ? "light" : "dark");
+  savePref("theme", document.body.classList.contains("light-theme") ? "dark" : "light");
   updatePrefs();
 };
 $("soundToggle").onclick = () => {
@@ -1165,20 +1237,13 @@ $("motionToggle").onclick = () => {
   savePref("motion", pref("motion", "on") === "on" ? "off" : "on");
   updatePrefs();
 };
-$("boardTheme").onclick = () => {
-  const themes = ["green", "wood", "blue", ...(premiumActive()?premiumThemes:[])];
-  savePref("board", themes[(themes.indexOf(pref("board", "green")) + 1) % themes.length]);
-  updatePrefs();
-};
 $("fullScreen").onclick = () => {
   try {
     if (tg?.isFullscreen && tg.exitFullscreen) tg.exitFullscreen();
-    else if (tg?.requestFullscreen) tg.requestFullscreen();
+    else if (tg?.requestFullscreen && tg.isVersionAtLeast?.("8.0")) tg.requestFullscreen();
     else if (document.fullscreenElement) document.exitFullscreen();
     else if (document.documentElement.requestFullscreen)
-      document.documentElement
-        .requestFullscreen()
-        .catch(() => error(tr("Полноэкранный режим недоступен")));
+      document.documentElement.requestFullscreen().catch(() => error(tr("Полноэкранный режим недоступен")));
     else if (tg?.expand) tg.expand();
     else error(tr("Полноэкранный режим недоступен"));
   } catch (e) {
@@ -1242,8 +1307,8 @@ function dragStart(e, sq) {
     wasSelected: selected === sq,
   };
   drag = d;
-  if(d.item) NexAudio.play(7);
-  else if(!selected) NexAudio.play(9);
+  if (d.item) NexAudio.play(7);
+  else if (!selected) NexAudio.play(9);
   if (d.item) {
     // Measure only at press; preserve the user's grab offset, including a piece
     // that is still in flight. No geometry queries during pointer movement.
@@ -1299,8 +1364,10 @@ function finishDrag(d, returnSmooth) {
   if (d.active && d.item) {
     const el = d.item.el;
     el.classList.remove("dragging");
-    if (returnSmooth) {NexAudio.play(10);glide(d.item, transform(d.px, d.py, "px"), 170)}
-    else {
+    if (returnSmooth) {
+      NexAudio.play(10);
+      glide(d.item, transform(d.px, d.py, "px"), 170);
+    } else {
       el.style.transform = homeTransform(d.item);
       el.style.zIndex = "";
     }
@@ -1365,7 +1432,7 @@ document.addEventListener("pointerup", (e) => {
     queuePremove(sq);
     return;
   }
-  NexAudio.play(20,"",95);
+  NexAudio.play(20, "", 95);
   drawBoard();
 });
 
@@ -1438,8 +1505,7 @@ async function loadRatings() {
     ]);
     const b = $("ratingBody");
     b.replaceChildren();
-    for (const [c, val] of Object.entries(r.ratings))
-      b.append(node("div", tr(c) + " · " + val, "rankrow"));
+    for (const [c, val] of Object.entries(r.ratings)) b.append(node("div", tr(c) + " · " + val, "rankrow"));
     const cat = $("ratingCat").value;
     const changes = r.history.filter((x) => x.category === cat).reverse(),
       values = changes.map((x) => x.after);
@@ -1456,14 +1522,11 @@ async function loadRatings() {
         values
           .map(
             (v, i) =>
-              10 +
-              (280 * i) / Math.max(1, values.length - 1) +
-              "," +
-              (70 - (60 * (v - min)) / (max - min))
+              10 + (280 * i) / Math.max(1, values.length - 1) + "," + (70 - (60 * (v - min)) / (max - min))
           )
           .join(" ")
       );
-      line.setAttribute("stroke", "#91bc58");
+      line.setAttribute("stroke", "var(--accent)");
       svg.setAttribute("role", "img");
       svg.setAttribute("aria-label", tr(cat) + " · " + values.join(" → "));
       line.setAttribute("stroke-width", "3");
@@ -1498,9 +1561,14 @@ $("puzzleMode").onclick = async () => {
     $("puzzleProgress").textContent =
       tr("Решено") + " · " + j.items.filter((t) => t.done).length + " / " + j.items.length;
     const daily = j.items.find((x) => x.id === j.daily);
-    if (daily) list.append(btn(tr("Задача дня"), () => openLesson({ ...daily }), "primary"));
+    if (daily) {
+      const today = btn(tr("Задача дня") + " · " + daily.title, () => openLesson({ ...daily }), "primary");
+      today.prepend(symbol(daily.done ? "check" : "puzzle", 20));
+      list.append(today);
+    }
     for (const p of j.items)
-      list.append(btn((p.done ? "✓ " : "") + p.title, () => openLesson({ ...p }), "lessonpick"));
+      if (p !== daily)
+        list.append(btn((p.done ? "✓ " : "") + p.title, () => openLesson({ ...p }), "lessonpick"));
   } catch (e) {
     error(e);
   }
@@ -1513,13 +1581,15 @@ function showAnalysis() {
   retryData = null;
   const a = analyses.get(reviewIndex),
     box = $("analysisStatus");
-  $("retryError").hidden =
-    !a || !["Inaccuracy", "Mistake", "Missed", "Blunder"].includes(a.classification);
+  $("retryError").hidden = !a || !["Inaccuracy", "Mistake", "Missed", "Blunder"].includes(a.classification);
   $("analyzeMove").disabled = analysisBusy || reviewIndex === 0 || !!a;
-  $("deepAnalyze").disabled=analysisBusy||reviewIndex===0;
-  $("deepAnalyze").textContent=premiumActive()?"⭐ "+premiumText("deep"):"⭐ Premium";
+  $("deepAnalyze").disabled = analysisBusy || reviewIndex === 0 || !!a?.deep;
+  $("deepAnalyze").textContent = tr("Глубокий анализ");
+  $("compareMove").hidden = !a?.best_uci;
+  analysisArrows(reviewFrames[reviewIndex], comparing ? a?.best_uci : null);
   if (a)
     box.textContent =
+      (a.deep ? tr("Глубокий анализ") + " · " : "") +
       tr(a.classification) +
       tr(" · лучший: ") +
       a.best +
@@ -1528,7 +1598,8 @@ function showAnalysis() {
       tr(" · точность хода ") +
       a.accuracy +
       tr("% · глубина ") +
-      a.depth;
+      a.depth +
+      (a.deep && a.pv?.length ? " · PV " + a.pv.join(" ") : "");
   else box.textContent = reviewIndex === 0 ? tr("Выбери ход.") : tr("Оценка ещё не рассчитана.");
   const items = [...analyses.values()].sort((x, y) => x.ply - y.ply),
     chart = $("analysisChart");
@@ -1563,9 +1634,7 @@ function showAnalysis() {
   svg.setAttribute("role", "img");
   svg.setAttribute(
     "aria-label",
-    tr("Оценка позиции") +
-      " · " +
-      items.map((x) => x.ply + " → " + (x.white_cp / 100).toFixed(2)).join(", ")
+    tr("Оценка позиции") + " · " + items.map((x) => x.ply + " → " + (x.white_cp / 100).toFixed(2)).join(", ")
   );
   const axis = document.createElementNS(NS, "line");
   for (const [k, v] of Object.entries({ x1: 5, y1: 42, x2: 295, y2: 42, stroke: "#888" }))
@@ -1588,7 +1657,9 @@ function showAnalysis() {
   line.setAttribute("d", d);
   chart.append(svg);
 }
-$("analyzeMove").onclick = async () => {
+$("analyzeMove").onclick = () => analyzePly(false);
+$("deepAnalyze").onclick = () => analyzePly(true);
+async function analyzePly(deep) {
   if (analysisBusy || !reviewIndex || !reviewRoom) return;
   const id = reviewRoom,
     i = reviewIndex;
@@ -1596,22 +1667,31 @@ $("analyzeMove").onclick = async () => {
   showAnalysis();
   let failure = "";
   try {
-    const a = await api("room/" + id + "/analysis/move", { ply: i });
+    const a = await api("room/" + id + (deep ? "/analysis/deep" : "/analysis/move"), { ply: i });
     if (reviewRoom === id) analyses.set(i, a);
   } catch (e) {
     failure = e.message;
   } finally {
     analysisBusy = false;
-    showAnalysis();
+    if (reviewRoom === id && reviewIndex === i && !failure && replayTimer === null) paintReview(true);
+    else showAnalysis();
     if (reviewRoom === id && reviewIndex === i && failure) $("analysisStatus").textContent = failure;
   }
+}
+let comparing = false;
+$("compareMove").onclick = () => {
+  stopReplay();
+  paintReview(!comparing);
 };
-function paintReview() {
+function paintReview(compare = false) {
   const frame = reviewFrames[reviewIndex];
   if (!frame) return;
   const b = $("reviewBoard");
   b.replaceChildren();
-  const pos = parse(frame.fen);
+  comparing = !!(compare && reviewIndex && analyses.get(reviewIndex)?.best_uci);
+  $("compareMove").textContent = tr(comparing ? "После хода" : "Сравнить ходы");
+  $("compareMove").setAttribute("aria-pressed", String(comparing));
+  const pos = parse(comparing ? reviewFrames[reviewIndex - 1].fen : frame.fen);
   for (let r = 8; r >= 1; r--)
     for (const f of "abcdefgh") {
       const sq = f + r,
@@ -1624,7 +1704,13 @@ function paintReview() {
       }
       b.append(el);
     }
-  $("reviewLabel").textContent = reviewIndex + " / " + (reviewFrames.length - 1) + " · " + frame.san;
+  $("reviewLabel").textContent =
+    reviewIndex +
+    " / " +
+    (reviewFrames.length - 1) +
+    " · " +
+    frame.san +
+    (comparing ? " · " + tr("До хода") : "");
   $("reviewPrev").disabled = reviewIndex === 0;
   $("reviewNext").disabled = reviewIndex === reviewFrames.length - 1;
   updatePrefs();
@@ -1632,9 +1718,10 @@ function paintReview() {
 }
 $("reviewGame").onclick = async () => {
   try {
-    const id = state.id,
-      r = await api("room/" + id + "/replay"),
-      a = await api("room/" + id + "/analysis");
+    const id = state.id;
+    const [r, a] = await Promise.all([api("room/" + id + "/replay"), api("room/" + id + "/analysis")]);
+    if (state?.id !== id || tab !== "game") return;
+    $("analysisStatus").closest(".panel").hidden = !!state.device;
     reviewRoom = id;
     analyses = new Map(a.items.map((x) => [x.ply, x]));
     reviewFrames = r.frames;
@@ -1662,13 +1749,10 @@ $("copyPgn").onclick = async () => {
   try {
     await navigator.clipboard.writeText($("pgnText").value);
     NexAudio.play(77);
+    success("PGN скопирован");
   } catch (e) {
     $("pgnText").select();
   }
-};
-$("closeReview").onclick = () => {
-  stopReplay();
-  $("reviewDialog").close();
 };
 updatePrefs();
 
@@ -1677,7 +1761,7 @@ function queuePremove(sq) {
   const p = parse(state.fen)[sq],
     own = p && (p === p.toUpperCase()) === (state.color === "white");
   if (own) {
-    if(premove)NexAudio.play(38);
+    if (premove) NexAudio.play(38);
     premove = null;
     selected = selected === sq ? "" : sq;
   } else if (selected) {
@@ -1706,16 +1790,21 @@ function queuePremove(sq) {
     premove = selected + sq;
     NexAudio.play(37);
     selected = "";
-  } else if(premove){premove = null;NexAudio.play(38)}
+  } else if (premove) {
+    premove = null;
+    NexAudio.play(38);
+  }
   render();
 }
 function tryPremove() {
-  if (!premove || !state || busy || drag?.active || tab !== "game" || !state.can_move || state.result)
-    return;
+  if (!premove || !state || busy || drag?.active || tab !== "game" || !state.can_move || state.result) return;
   const m = premove;
   premove = null;
   if (state.legal.includes(m)) play(m);
-  else {NexAudio.play(38);render()}
+  else {
+    NexAudio.play(38);
+    render();
+  }
 }
 
 let run = null,
@@ -1732,8 +1821,7 @@ async function loadRecords() {
     if (j.active && tab === "learn" && (!run || run.id !== j.active.id) && !runBusy) showRun(j.active);
     $("runRecords").textContent = j.records
       .map(
-        (x) =>
-          (x.mode === "survival" ? "Survival" : "Rush " + x.duration / 60 + tr(" мин")) + ": " + x.best
+        (x) => (x.mode === "survival" ? "Survival" : "Rush " + x.duration / 60 + tr(" мин")) + ": " + x.best
       )
       .join(" · ");
   } catch (e) {
@@ -1768,9 +1856,7 @@ function updateRunClock() {
     tr(" · Ошибки: ") +
     run.mistakes +
     "/3" +
-    (seconds === null
-      ? ""
-      : " · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
+    (seconds === null ? "" : " · " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
   if (!run.finished && seconds === 0 && !runBusy && tab === "learn") {
     runBusy = true;
     api("challenges/" + run.id)
@@ -1898,9 +1984,12 @@ function staticBoard(id, fen, last = "", handler = null, selection = "", legal =
         d.append(makePiece(p));
         el.append(d);
       }
+      if (id === "homeBoard") {
+        if (file === "a") el.append(node("span", r, "coord"));
+        if (r === 1) el.append(node("span", file, "coord file"));
+      }
       b.append(el);
     }
-  updatePrefs();
 }
 async function loadWatch() {
   if (!authReady) return;
@@ -1937,7 +2026,7 @@ async function pullWatch() {
   try {
     const j = await api("watch/" + id);
     if (id !== watchId) return;
-    GameAudio.watch(j.result?"":id);
+    GameAudio.watch(j.result ? "" : id);
     $("watchNames").textContent = localizedName(j.white) + " — " + localizedName(j.black);
     if ($("watchBoard").dataset.fen !== j.fen) {
       staticBoard("watchBoard", j.fen, j.last);
@@ -1980,8 +2069,7 @@ $("retryError").onclick = async () => {
   }
 };
 function renderRetry() {
-  if (retryData)
-    staticBoard("retryBoard", retryData.fen, "", chooseRetry, retrySelected, retryData.legal);
+  if (retryData) staticBoard("retryBoard", retryData.fen, "", chooseRetry, retrySelected, retryData.legal);
 }
 async function chooseRetry(sq) {
   if (!retryData || retryBusy) return;
@@ -2078,20 +2166,23 @@ $("languageSelect").onchange = () => {
 };
 $("focusGame").onclick = () => {
   document.body.classList.toggle("focus-game");
+  $("focusGame").setAttribute("aria-pressed", String(document.body.classList.contains("focus-game")));
   cancelDrag(false);
   if (state) drawBoard();
 };
 function refreshConnection() {
   if (tab !== "game") return;
-  const label =
-    navigator.onLine === false
+  const label = state?.device
+    ? tr("На устройстве")
+    : navigator.onLine === false
       ? tr("Нет сети")
       : !socketRoom
         ? tr("Сервер")
         : socket?.readyState === 1
-          ? tr("Онлайн · WebSocket")
+          ? tr("Онлайн")
           : tr("Резервное соединение");
-  const text = label + (latency === null || !navigator.onLine ? "" : " · " + latency + " " + tr("мс"));
+  const text = label;
+  $("connectionLabel").title = latency && navigator.onLine && !state?.device ? latency + " " + tr("мс") : "";
   if ($("connectionLabel").textContent !== text) $("connectionLabel").textContent = text;
 }
 function favoriteIds() {
@@ -2140,9 +2231,7 @@ function renderHistory() {
         localizedName(g.white) + " — " + (localizedName(g.black) || tr("Ожидание")),
         "historyitem"
       );
-    button.append(
-      node("small", (tr(g.result) || tr("В процессе")) + " · " + g.plies + tr(" полуходов"))
-    );
+    button.append(node("small", (tr(g.result) || tr("В процессе")) + " · " + g.plies + tr(" полуходов")));
     button.onclick = () =>
       action(async () => {
         accept(await api("room/" + g.id));
@@ -2160,12 +2249,10 @@ function renderHistory() {
       "fav"
     );
     favorite.append(symbol("star", 20));
-    favorite.setAttribute(
-      "aria-label",
-      tr(favs.has(g.id) ? "Убрать из избранного" : "Добавить в избранное")
-    );
+    favorite.setAttribute("aria-label", tr(favs.has(g.id) ? "Убрать из избранного" : "Добавить в избранное"));
     favorite.setAttribute("aria-pressed", String(favs.has(g.id)));
-    if(g.grandmaster||g.assisted)button.append(node("small",tr("Тренировочная партия с помощью ИИ · вне статистики")));
+    if (g.grandmaster || g.assisted)
+      button.append(node("small", tr("Тренировочная партия с помощью ИИ · вне статистики")));
     row.append(button, favorite);
     list.append(row);
   }
@@ -2204,26 +2291,17 @@ $("reviewAuto").onclick = () => {
 $("reviewDialog").addEventListener("close", stopReplay);
 $("downloadPgn").onclick = () => {
   if (!reviewRoom || !$("pgnText").value) return;
-  const url = URL.createObjectURL(
-      new Blob([$("pgnText").value], { type: "application/x-chess-pgn;charset=utf-8" })
-    ),
-    a = document.createElement("a");
-  a.href = url;
-  a.download = "nex-chess-" + reviewRoom + ".pgn";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadGame(reviewRoom, $("pgnText").value);
 };
 $("copyFen").onclick = async () => {
-  const fen = reviewFrames[reviewIndex]?.fen;
+  const fen = reviewFrames[reviewIndex - (comparing ? 1 : 0)]?.fen;
   if (!fen) return;
   try {
     await navigator.clipboard.writeText(fen);
     NexAudio.play(77);
-    $("analysisStatus").textContent = tr("FEN скопирован");
+    success("FEN скопирован");
   } catch (_) {
-    window.prompt("FEN", fen);
+    await ask("FEN", "Закрыть", null, "", fen);
   }
 };
 $("lessonHint").onclick = async () => {
@@ -2370,14 +2448,12 @@ async function adminRefresh() {
       "adminGroup",
       ["all", "people", "play", "rating", "study", "audit"].map((id, i) => ({
         id: i ? id : "",
-        title: tr(
-          ["Все разделы", "Игроки", "Партии", "Рейтинг", "Задачи и анализ", "Журнал действий"][i]
-        ),
+        title: tr(["Все разделы", "Игроки", "Партии", "Рейтинг", "Задачи и анализ", "Журнал действий"][i]),
       }))
     );
     filterReports();
     $("systemStatus").textContent =
-      "NEX " +
+      "Chess " +
       data.system.version +
       " · " +
       data.system.database +
@@ -2413,9 +2489,7 @@ async function adminLoad(reset = false) {
     seq = ++adminReportSeq,
     q = $("adminSearch").value;
   try {
-    const data = await api(
-      "admin/report/" + key + "?offset=" + adminOffset + "&q=" + encodeURIComponent(q)
-    );
+    const data = await api("admin/report/" + key + "?offset=" + adminOffset + "&q=" + encodeURIComponent(q));
     if (seq !== adminReportSeq) return;
     adminTotal = data.total;
     adminOffset = data.offset;
@@ -2443,7 +2517,7 @@ async function adminLoad(reset = false) {
               ? localizedName(String(val))
               : String(val)
         );
-        td.title = String(val);
+        td.title = td.textContent;
         trEl.append(td);
       }
       trEl.onclick = () => {
@@ -2505,7 +2579,7 @@ $("adminExport").onclick = async () => {
     const url = URL.createObjectURL(await r.blob()),
       a = node("a");
     a.href = url;
-    a.download = "nex-" + key + ".csv";
+    a.download = "Chess-" + key + ".csv";
     document.body.append(a);
     a.click();
     a.remove();
@@ -2527,7 +2601,7 @@ $("adminExecute").onclick = async () => {
     adminStatus(tr("Укажи причину (минимум 3 символа)."));
     return;
   }
-  if (!confirm(spec.title + "\n" + target + "\n" + reason)) return;
+  if (!(await ask(spec.title, "Подтвердить", "Отмена", [target, reason].filter(Boolean).join("\n")))) return;
   adminBusy = true;
   $("adminExecute").disabled = true;
   try {
@@ -2544,6 +2618,7 @@ $("adminExecute").onclick = async () => {
   }
 };
 
+let reconnectDelay = 1000;
 let socket = null,
   socketRoom = "",
   socketRetry = 0,
@@ -2573,29 +2648,36 @@ function syncSocket() {
       (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/ws/room/" + id
     );
     socket = ws;
-    let connected=false;
-    ws.onopen=()=>{connected=true;if(socket===ws)GameAudio.connection(true)};
+    let connected = false;
+    ws.onopen = () => {
+      if (socket !== ws) return;
+      connected = true;
+      reconnectDelay = 1000;
+      GameAudio.connection(true);
+      refreshConnection();
+    };
     ws.onmessage = (event) => {
       if (socket === ws) {
-        const message=JSON.parse(event.data);
-        if(message.type==="presence"){
+        const message = JSON.parse(event.data);
+        if (message.type === "presence") {
           GameAudio.presence(message.online);
           return;
         }
-        if(message.type==="audience"){
-          if(state?.watch_public&&!state.result)NexAudio.play(message.joined?63:64);
+        if (message.type === "audience") {
+          if (state?.watch_public && !state.result) NexAudio.play(message.joined ? 63 : 64);
           return;
         }
-        if(message.type!=="changed")return;
+        if (message.type !== "changed") return;
         dirty = true;
         refreshRoom();
       }
     };
     ws.onclose = () => {
       if (socket === ws) {
-        if(connected)GameAudio.connection(false);
+        if (connected) GameAudio.connection(false);
         socket = null;
-        socketRetry = Date.now() + 3000;
+        socketRetry = Date.now() + reconnectDelay + Math.random() * 250;
+        reconnectDelay = Math.min(15000, reconnectDelay * 2);
       }
     };
     ws.onerror = () => {
@@ -2608,7 +2690,8 @@ function syncSocket() {
   }
 }
 async function refreshRoom() {
-  if (!state || busy || polling || tab !== "game" || document.hidden || !navigator.onLine) return;
+  if (!state || busy || polling || tab !== "game" || document.hidden || (!navigator.onLine && !state.device))
+    return;
   polling = true;
   dirty = false;
   lastPull = Date.now();
@@ -2617,6 +2700,7 @@ async function refreshRoom() {
   try {
     const s = await api("room/" + id);
     if (tab === "game" && !busy && generation === version && state.id === id) {
+      error("");
       accept(s);
       if (s.rematch_room) await followRematch(s.rematch_room);
     }
@@ -2627,7 +2711,7 @@ async function refreshRoom() {
   }
 }
 setInterval(() => {
-  if (!state || document.hidden || tab !== "game" || !navigator.onLine) return;
+  if (!state || document.hidden || tab !== "game" || (!navigator.onLine && !state.device)) return;
   syncSocket();
   const remaining = state[state.turn + "_ms"] - (Date.now() - received);
   if (
@@ -2637,14 +2721,22 @@ setInterval(() => {
     refreshRoom();
 }, 300);
 setInterval(() => {
-  if (tab === "game" && !document.hidden && !state?.result) clocks();
+  if (tab === "game" && !document.hidden && !state?.result && state?.seconds && !state.waiting) clocks();
 }, 200);
 window.addEventListener("offline", () => {
+  if (state?.device && tab === "game") return;
   GameAudio.connection(false);
+  if (tab === "game" && !state?.result) ask("Нет сети", "Закрыть", null, "Подключимся автоматически.");
   socket?.close();
   refreshConnection();
 });
 window.addEventListener("online", () => {
+  if (offlineShell) {
+    document.body.dataset.backOnline = "1";
+    if (tab !== "game") location.reload();
+    return;
+  }
+  if ($("question").open && $("questionTitle").textContent === tr("Нет сети")) $("question").close();
   GameAudio.connection(true);
   socketRetry = 0;
   syncSocket();
@@ -2654,6 +2746,39 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && tab === "game") refreshRoom();
 });
 
+initStudio();
+const startingFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+document.querySelectorAll("[data-mode],#join").forEach((b) => (b.disabled = true));
+// Avoid an empty board during cold starts. Fast sessions draw just once.
+setTimeout(() => {
+  if (!authReady && tab === "home" && !$("homeBoard").childElementCount) {
+    $("homeBoard").dataset.preview = "1";
+    staticBoard("homeBoard", startingFen);
+  }
+}, 180);
+function localHome() {
+  document.body.dataset.offline = "1";
+  $("homeBoard").removeAttribute("aria-busy");
+  offlineShell = true;
+  authReady = true;
+  account = { name: tr("На устройстве") };
+  $("deviceOnly").checked = true;
+  $("deviceOnly").disabled = true;
+  $("welcome").replaceChildren(node("strong", tr("Нет сети")));
+  $("joinOpen").hidden = true;
+  $("leagueLink").hidden = true;
+  $("watchLink").hidden = true;
+  for (const button of document.querySelectorAll("[data-mode]")) {
+    button.hidden = button.dataset.mode !== "local";
+    button.disabled = button.hidden;
+  }
+  document.querySelector(".engine-config").hidden = true;
+  document.querySelector(".device-choice").hidden = true;
+  $("ratingOption").hidden = true;
+  syncTime();
+  staticBoard("homeBoard", startingFen);
+  DeviceGame.refresh();
+}
 (async () => {
   try {
     tg?.ready();
@@ -2661,14 +2786,21 @@ document.addEventListener("visibilitychange", () => {
     try {
       tg?.disableVerticalSwipes?.();
     } catch (_) {}
+    if (offlineShell || !navigator.onLine) {
+      localHome();
+      return;
+    }
     if (/tgWebAppData=/i.test(location.hash) && !tg?.initData) {
       throw Error(tr("Не удалось подключиться к Telegram."));
     }
     const j = await api("auth", { initData: tg?.initData || "" });
     authReady = true;
+    $("homeBoard").removeAttribute("aria-busy");
     account = j;
-    premiumState=j.premium||premiumState;
+    $("ratingOption").hidden = !j.telegram;
+    DeviceGame.refresh();
     updatePrefs();
+    syncTime();
     $("rated").disabled = !j.telegram;
     document.querySelectorAll("[data-mode],#join").forEach((el) => (el.disabled = false));
     ownerReady = !!j.admin;
@@ -2692,105 +2824,124 @@ document.addEventListener("visibilitychange", () => {
             ? resume.tab
             : "home"
       );
-    } else if (code) {GameAudio.invite();join(code)}
-    else {
-      const a = await api("active");
-      if (a.id) {
-        accept(await api("room/" + a.id));
-        page("game");
-      } else dashboard();
-    }
+    } else if (code) {
+      GameAudio.invite();
+      join(code);
+    } else await dashboard(true);
   } catch (e) {
-    error(e);
-    $("error").append(btn(tr("Повторить"), () => location.reload()));
+    if (!navigator.onLine) {
+      localHome();
+      return;
+    }
+    if (await ask(e?.message || tr("Нет соединения с сервером."), "Повторить", "Закрыть")) location.reload();
   }
 })();
 
-const premiumCopy={
- ru:{closed:"Продажи пока закрыты",deep:"Глубокий анализ",features:"История до 200 партий, глубокий анализ, 4 темы доски, значок в профиле. Разовая покупка, без автопродления.",active:"Активен до",inactive:"Premium не активен",days:"дн.",bot:"Откройте этого бота в Telegram и отправьте /premium."},
- en:{closed:"Sales not open yet",deep:"Deep analysis",features:"Up to 200 games in history, deep analysis, 4 board themes, profile badge. One-time purchase, no auto-renewal.",active:"Active until",inactive:"Premium inactive",days:"days",bot:"Open this bot in Telegram and send /premium."},
- uz:{closed:"Savdo hali ochilmagan",deep:"Chuqur tahlil",features:"200 tagacha o‘yin tarixi, chuqur tahlil, 4 taxta mavzusi, profil belgisi. Bir martalik to‘lov, avtomatik uzaytirilmaydi.",active:"Amal qilish muddati",inactive:"Premium faol emas",days:"kun",bot:"Telegramda shu botni oching va /premium yuboring."}
-};
-function premiumText(key){return (premiumCopy[document.documentElement.lang]||premiumCopy.ru)[key]}
-let premiumBot="";
-async function refreshPremium(){
- if(!authReady)return;
- try{
-  const data=await api("premium");premiumState=data;premiumBot=data.bot;
-  $("premiumOpen").textContent=premiumActive()?"⭐ NEX Premium":"Premium ⭐";
-  $("premiumStatus").textContent=(data.creator?"♛ NEX Creator · Lifetime Premium":premiumActive()?premiumText("active")+" "+data.expires.slice(0,10)+" UTC":premiumText("inactive"))+(data.sales?"":" · "+premiumText("closed"));
-  updatePrefs();
- }catch(e){$("premiumStatus").textContent=e.message}
+let creatorBusy = false,
+  creatorHintSquares = [];
+function clearHintMarks() {
+  creatorHintSquares = [];
+  document
+    .querySelectorAll(".creator-hint-square")
+    .forEach((el) => el.classList.remove("creator-hint-square"));
 }
-$("premiumOpen").onclick=async()=>{
- $("premiumFeatures").textContent=premiumText("features");
- $("premiumPlans").replaceChildren(...[[7,30],[30,100],[90,250],[365,800]].map(([days,stars])=>node("p",days+" "+premiumText("days")+" · "+stars+" ⭐")));
- $("premiumDialog").showModal();await refreshPremium();
-};
-$("premiumClose").onclick=()=>$("premiumDialog").close();
-$("premiumBuy").onclick=()=>{
- if(!/^[a-zA-Z0-9_]{5,32}$/.test(premiumBot)){ $("premiumStatus").textContent=premiumText("bot");return }
- const url="https://t.me/"+premiumBot;
- if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,"_blank","noopener");
- $("premiumStatus").textContent=premiumText("bot");
-};
-$("deepAnalyze").onclick=async()=>{
- if(!premiumActive()){$("premiumOpen").onclick();return}
- if(analysisBusy||!reviewIndex||!reviewRoom)return;
- const id=reviewRoom,i=reviewIndex;analysisBusy=true;showAnalysis();let failure="";
- let result=null;
- try{result=await api("room/"+id+"/analysis/deep",{ply:i})}
- catch(e){failure=e.message}
- finally{analysisBusy=false;showAnalysis();if(reviewRoom===id&&reviewIndex===i){if(failure)$("analysisStatus").textContent=failure;else if(result)$("analysisStatus").textContent=premiumText("deep")+" · "+tr(result.classification)+tr(" · лучший: ")+result.best+tr(" · точность хода ")+result.accuracy+tr("% · глубина ")+result.depth+" · PV: "+(result.pv||[]).join(" ")}}
-};
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&authReady)refreshPremium()});
-
-let creatorBusy=false,creatorHintSquares=[];
-function clearHintMarks(){creatorHintSquares=[];document.querySelectorAll(".creator-hint-square").forEach(el=>el.classList.remove("creator-hint-square"))}
-function updateCreatorControls(){
- const valid=!!state&&!state.result&&!state.waiting&&!state.rated;
- const bot=valid&&state.mode==="bot"&&state.color==="white";
- const friend=valid&&state.mode==="friend"&&!state.grandmaster;
- $("creatorControls").hidden=!(ownerReady&&(bot||friend));
- $("creatorWin").hidden=!bot;
- $("creatorWin").disabled=busy||creatorBusy;
- $("creatorHint").disabled=busy||creatorBusy||!state?.can_move||(!bot&&!state?.coach_allowed);
- $("coachConsent").hidden=!(valid&&state.coach_invite);
- $("coachAllow").checked=!!state?.coach_allowed;
- const notice=$("assistanceNotice");
- notice.hidden=!(state?.mode==="friend"&&(state.assisted||state.coach_allowed));
- notice.textContent=tr(state?.assisted?"Тренировочная партия с помощью ИИ · вне статистики":"Подсказки Stockfish разрешены");
- if(ownerReady&&friend&&!state.coach_allowed)$("creatorFeedback").textContent=tr("Нужно согласие соперника");
+function updateCreatorControls() {
+  const valid = !!state && !state.result && !state.waiting && !state.rated;
+  const bot = valid && state.mode === "bot" && state.color === "white";
+  const friend = valid && state.mode === "friend" && !state.grandmaster;
+  $("creatorControls").hidden = !(ownerReady && (bot || friend));
+  $("creatorWin").hidden = !bot;
+  $("creatorWin").disabled = busy || creatorBusy;
+  $("creatorHint").disabled = busy || creatorBusy || !state?.can_move || (!bot && !state?.coach_allowed);
+  $("coachConsent").hidden = !(valid && state.coach_invite);
+  $("coachAllow").checked = !!state?.coach_allowed;
+  const notice = $("assistanceNotice");
+  notice.hidden = !(state?.mode === "friend" && (state.assisted || state.coach_allowed));
+  notice.textContent = tr(
+    state?.assisted ? "Тренировочная партия с помощью ИИ · вне статистики" : "Подсказки Stockfish разрешены"
+  );
+  if (ownerReady && friend && !state.coach_allowed)
+    $("creatorFeedback").textContent = tr("Нужно согласие соперника");
 }
-$("creatorHint").onclick=async()=>{
- if(!ownerReady||creatorBusy||busy||!state?.can_move)return;
- const id=state.id,ply=state.moves.length;
- creatorBusy=true;updateCreatorControls();
- try{
-  const j=await api("admin/room/"+id+"/hint",{ply});
-  if(state?.id!==id||state.moves.length!==ply||!state.can_move)return;
-  clearHintMarks();selected=j.move.slice(0,2);drawBoard();
-  for(const sq of [j.move.slice(0,2),j.move.slice(2,4)])cells.get(sq)?.classList.add("creator-hint-square");
-  const goals={mate:"Мат",promotion:"Превращение пешки",king_safety:"Безопасность короля",defense:"Защита фигур",capture_queen:"Взятие ферзя",capture_pawn:"Взятие пешки",capture:"Взятие",center:"Контроль центра",development:"Развитие фигур",pawns:"Продвижение пешек",pressure:"Давление на фигуры",mobility:"Улучшение подвижности",king_activity:"Активизация короля",position:"Улучшение позиции",forks:"Вилка",pins:"Связка",material:"Материальное преимущество",open_files:"Открытая линия"};
- $("creatorFeedback").textContent=tr("Подсказка")+" · "+j.san+" ("+j.move+")"+(j.goal?" · "+tr(goals[j.goal]||"Улучшение позиции"):"")+(j.check&&!j.mate?" · "+tr("Шах"):"");
- }catch(e){$("creatorFeedback").textContent=e.message}
- finally{creatorBusy=false;if(state)updateCreatorControls()}
+$("creatorHint").onclick = async () => {
+  if (!ownerReady || creatorBusy || busy || !state?.can_move) return;
+  const id = state.id,
+    ply = state.moves.length;
+  creatorBusy = true;
+  updateCreatorControls();
+  try {
+    const j = await api("admin/room/" + id + "/hint", { ply });
+    if (state?.id !== id || state.moves.length !== ply || !state.can_move) return;
+    clearHintMarks();
+    selected = j.move.slice(0, 2);
+    drawBoard();
+    for (const sq of [j.move.slice(0, 2), j.move.slice(2, 4)])
+      cells.get(sq)?.classList.add("creator-hint-square");
+    const goals = {
+      mate: "Мат",
+      promotion: "Превращение пешки",
+      king_safety: "Безопасность короля",
+      defense: "Защита фигур",
+      capture_queen: "Взятие ферзя",
+      capture_pawn: "Взятие пешки",
+      capture: "Взятие",
+      center: "Контроль центра",
+      development: "Развитие фигур",
+      pawns: "Продвижение пешек",
+      pressure: "Давление на фигуры",
+      mobility: "Улучшение подвижности",
+      king_activity: "Активизация короля",
+      position: "Улучшение позиции",
+      forks: "Вилка",
+      pins: "Связка",
+      material: "Материальное преимущество",
+      open_files: "Открытая линия",
+    };
+    $("creatorFeedback").textContent =
+      tr("Подсказка") +
+      " · " +
+      j.san +
+      " (" +
+      j.move +
+      ")" +
+      (j.goal ? " · " + tr(goals[j.goal] || "Улучшение позиции") : "") +
+      (j.check && !j.mate ? " · " + tr("Шах") : "");
+  } catch (e) {
+    $("creatorFeedback").textContent = e.message;
+  } finally {
+    creatorBusy = false;
+    if (state) updateCreatorControls();
+  }
 };
-$("creatorWin").onclick=()=>{
- if(!ownerReady||creatorBusy||busy||state?.mode!=="bot"||state.result)return;
- if(!confirm(tr("Завершить как тестовую победу? Она не учитывается в статистике.")))return;
- const id=state.id;action(async()=>{const j=await api("admin/room/"+id+"/win-test",{confirm:true});if(state?.id===id)accept(j)});
+$("creatorWin").onclick = async () => {
+  if (!ownerReady || creatorBusy || busy || state?.mode !== "bot" || state.result) return;
+  if (!(await ask("Завершить как тестовую победу? Она не учитывается в статистике."))) return;
+  const id = state.id;
+  action(async () => {
+    const j = await api("admin/room/" + id + "/win-test", { confirm: true });
+    if (state?.id === id) accept(j);
+  });
 };
-$("coachAllow").onchange=async()=>{
- if(!state?.coach_invite||state.result)return;
- const id=state.id;
- try{await api("room/"+id+"/coach/consent",{allowed:$("coachAllow").checked});if(state?.id===id)accept(await api("room/"+id))}
- catch(e){error(e);$("coachAllow").checked=!!state?.coach_allowed}
+$("coachAllow").onchange = async () => {
+  if (!state?.coach_invite || state.result) return;
+  const id = state.id;
+  try {
+    await api("room/" + id + "/coach/consent", { allowed: $("coachAllow").checked });
+    if (state?.id === id) accept(await api("room/" + id));
+  } catch (e) {
+    error(e);
+    $("coachAllow").checked = !!state?.coach_allowed;
+  }
 };
-$("botReconnect").onclick=async()=>{
- if(!ownerReady)return;
- $("botReconnect").disabled=true;
- try{const j=await api("admin/bot/reconnect",{});$("botDiagnostics").textContent=j.message+" · @"+(j.bot||"")+" · pending "+(j.pending??0)}
- catch(e){$("botDiagnostics").textContent=e.message}
- finally{$("botReconnect").disabled=false}
+$("botReconnect").onclick = async () => {
+  if (!ownerReady) return;
+  $("botReconnect").disabled = true;
+  try {
+    const j = await api("admin/bot/reconnect", {});
+    $("botDiagnostics").textContent = j.message + " · @" + (j.bot || "") + " · pending " + (j.pending ?? 0);
+  } catch (e) {
+    $("botDiagnostics").textContent = e.message;
+  } finally {
+    $("botReconnect").disabled = false;
+  }
 };

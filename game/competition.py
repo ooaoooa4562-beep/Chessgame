@@ -4,7 +4,7 @@ import chess
 import chess.pgn
 from functools import lru_cache
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Count
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -92,7 +92,8 @@ def settle(r):
 def medals(p, counts=None):
     games = (
         Room.objects.filter(Q(white=p.player) | Q(black=p.player))
-        .exclude(mode__in=["local", "demo"]).filter(assisted=False)
+        .exclude(mode__in=["local", "demo"])
+        .filter(assisted=False)
         .filter(result__in=["1-0", "0-1", "1/2-1/2"])
         .exclude(moves=[])
     )
@@ -149,7 +150,12 @@ def medals(p, counts=None):
         ]
     )
     earned = set(Medal.objects.filter(profile=p).values_list("key", flat=True))
-    if "first_mate" in earned or wins.filter(ending="checkmate").exists():
+    specials = wins.aggregate(
+        black_wins=Count("pk", filter=Q(black=p.pk)),
+        rated_wins=Count("pk", filter=Q(rated=True)),
+        mates=Count("pk", filter=Q(ending="checkmate")),
+    )
+    if "first_mate" in earned or specials["mates"]:
         mate = 1
     else:
         mate = 0
@@ -161,6 +167,13 @@ def medals(p, counts=None):
                 mate = 1
                 break
     rows.append(("first_mate", "Шах и мат", mate, 1))
+    rows.extend(
+        [
+            ("dark_horse", "Три победы чёрными", specials["black_wins"], 3),
+            ("tournament", "Пять рейтинговых побед", specials["rated_wins"], 5),
+            ("finisher", "Десять побед матом", specials["mates"], 10),
+        ]
+    )
     new = {k for k, title, v, t in rows if v >= t and k not in earned}
     if new:
         Medal.objects.bulk_create(
@@ -171,7 +184,6 @@ def medals(p, counts=None):
         {
             "id": k,
             "title": title,
-            "icon": "🏅",
             "description": title,
             "progress": t if k in earned else min(v, t),
             "target": t,
@@ -304,10 +316,16 @@ def puzzle_list(request):
                 "puzzle": True,
             }
         )
-    daily = (
-        items[timezone.localdate().toordinal() % len(items)]["id"] if items else None
+    return JsonResponse({"items": items, "daily": daily_key()})
+
+
+def daily_key():
+    entries = puzzles()
+    return (
+        entries[timezone.now().date().toordinal() % len(entries)][0]
+        if entries
+        else None
     )
-    return JsonResponse({"items": items, "daily": daily})
 
 
 def competitive_run(profile):
@@ -345,7 +363,12 @@ def puzzle_move(request, key):
     PuzzleResult.objects.get_or_create(profile=p, puzzle=key)
     medals(p)
     return JsonResponse(
-        {"correct": True, "fen": b.fen(), "message": "Мат! Задача решена."}
+        {
+            "correct": True,
+            "fen": b.fen(),
+            "message": "Мат! Задача решена.",
+            "daily": timezone.now().date().isoformat() if key == daily_key() else None,
+        }
     )
 
 
@@ -368,8 +391,21 @@ def replay(request, code):
     )
     game.headers.update(
         {
-            "White": safe_name(r.white_name),
-            "Black": safe_name(r.black_name),
+            "Event": "Chess",
+            "Date": r.created.strftime("%Y.%m.%d"),
+            "TimeControl": (str(r.seconds) + "+" + str(r.increment))
+            if r.seconds
+            else "-",
+            "White": safe_name(
+                r.white_name.replace("NEX Auto · ", "Chess Auto · ")
+                if r.mode == "demo"
+                else r.white_name
+            ),
+            "Black": safe_name(
+                r.black_name.replace("NEX Auto · ", "Chess Auto · ")
+                if r.mode == "demo"
+                else r.black_name
+            ),
             "Result": r.result if r.result in ("1-0", "0-1", "1/2-1/2") else "*",
         }
     )
@@ -380,7 +416,7 @@ def replay(request, code):
         san = b.san(m)
         node = node.add_variation(m)
         b.push(m)
-        frames.append({"fen": b.fen(), "san": san})
+        frames.append({"fen": b.fen(), "san": san, "uci": uci})
     return JsonResponse(
         {
             "frames": frames,

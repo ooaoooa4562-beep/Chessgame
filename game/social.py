@@ -24,7 +24,8 @@ def me(request):
 def public(p, own=False):
     games = (
         Room.objects.filter(Q(white=p.player) | Q(black=p.player))
-        .exclude(mode__in=["local", "demo"]).filter(assisted=False)
+        .exclude(mode__in=["local", "demo"])
+        .filter(assisted=False)
         .filter(result__in=["1-0", "0-1", "1/2-1/2"])
         .exclude(moves=[])
     )
@@ -76,11 +77,7 @@ def public(p, own=False):
         "puzzles": solved,
         "rating": max(800, *ratings.values()),
     }
-    from .premium import active
-    from .admin_access import OWNER
     data = {
-        "creator": p.pk==OWNER,
-        "premium": active(p.pk),
         "avatar": p.avatar,
         "streak": streak,
         "recent": recent[:5] if own else [],
@@ -96,7 +93,32 @@ def public(p, own=False):
         "ratings": ratings,
     }
     if own:
-        data["code"] = str(p.code)
+        from .models import RatingChange, MoveAnalysis
+        from django.db.models import Max, Avg, FloatField
+        from django.db.models.functions import Cast, Mod
+
+        # Select our own plies in completed, unassisted games. Avoid pulling
+        # JSON analysis payloads and every move of every game into Python.
+        samples = (
+            MoveAnalysis.objects.filter(room__in=games, data__accuracy__isnull=False)
+            .annotate(parity=Mod("ply", 2))
+            .filter(Q(room__white=p.pk, parity=1) | Q(room__black=p.pk, parity=0))
+        )
+        precision = samples.aggregate(
+            count=Count("pk"), mean=Avg(Cast("data__accuracy", FloatField()))
+        )
+        peak = RatingChange.objects.filter(rating__profile=p).aggregate(
+            top=Max("after"), prior=Max("before")
+        )
+        data.update(
+            code=str(p.code),
+            peak=max(peak["top"] or 0, peak["prior"] or 0, *ratings.values()),
+            accuracy=round(precision["mean"], 1) if precision["count"] else None,
+            analyzed=precision["count"],
+            mates=games.filter(ending="checkmate")
+            .filter(Q(white=p.pk, result="1-0") | Q(black=p.pk, result="0-1"))
+            .count(),
+        )
     return data
 
 
@@ -154,7 +176,9 @@ def friend_profile(request, pk):
 @require_POST
 def friend_request(request):
     from .admin_access import switch_enabled
-    if not switch_enabled("friend-requests"):return err("New friend requests disabled",503)
+
+    if not switch_enabled("friend-requests"):
+        return err("New friend requests disabled", 503)
     p = me(request)
     if not p:
         return err("Сначала войдите", 401)
@@ -291,6 +315,15 @@ def rematch(request, code):
                 began_at=timezone.now(),
                 started=timezone.now(),
             )
+            if new.mode == "bot" and new.white == "engine":
+                from .views import bot_opening
+                import chess.engine
+
+                try:
+                    bot_opening(new)
+                except (OSError, chess.engine.EngineError, TimeoutError):
+                    transaction.set_rollback(True)
+                    return err("Stockfish недоступен", 503)
             r.rematch_room = new.id
             r.rematch_by = ""
         r.save(update_fields=["rematch_by", "rematch_room"])
@@ -323,6 +356,8 @@ def dashboard(request):
             "id": str(r.pk),
             "fen": board(r).fen(),
             "last": r.moves[-1] if r.moves else "",
+            "mode": r.mode,
+            "waiting": not bool(r.black),
         }
         break
     tier = None
@@ -334,7 +369,8 @@ def dashboard(request):
     from django.db.models import F
 
     recent = (
-        games.exclude(mode="local").filter(assisted=False)
+        games.exclude(mode="local")
+        .filter(assisted=False)
         .filter(result__in=("1-0", "0-1", "1/2-1/2"))
         .exclude(moves=[])
         .order_by(F("finished_at").desc(nulls_last=True), "-created")

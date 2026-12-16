@@ -10,7 +10,7 @@ let resultToken = 0,
 const presented = new Set();
 const modeText = { friend: "С другом", bot: "Компьютер", match: "Онлайн", local: "На двоих" };
 const reasonText = {
-  creator_test:"Тестовая победа (без статистики)",
+  creator_test: "Тестовая победа (без статистики)",
   checkmate: "Мат",
   stalemate: "Пат",
   resign: "Сдача",
@@ -42,8 +42,7 @@ function setupShell() {
     host?.onEvent?.(event, insets);
   const get = (id) => document.getElementById(id);
   for (const [id, key] of Object.entries({
-    settingsOpen: "settings",
-    openProfile: "profile",
+    gameFullscreen: "fullscreen",
     resultClose: "close",
     reviewX: "close",
     flip: "flip",
@@ -71,35 +70,33 @@ function setupShell() {
     b.prepend(
       symbol(
         {
-          game: "board",
+          settings: "settings",
           history: "history",
           profile: "profile",
           learn: "puzzle",
           watch: "watch",
           home: "chess",
-        }[b.dataset.tab],
+        }[b.dataset.tab || "settings"],
         22
       )
     );
   }
   for (const [id, key] of Object.entries({
-    openLearn: "puzzle",
     resultRematch: "retry",
     resultAnalysis: "analysis",
     resultHome: "back",
     resultSave: "download",
     resultNew: "play",
     leave: "back",
-    focusGame: "fullscreen",
+    focusGame: "focus",
     resumeGame: "play",
     reviewGame: "analysis",
     adminOpen: "sliders",
   }))
     get(id).prepend(symbol(key, 18));
-  get("brand").onclick = () => page("home");
-  get("historyLink").onclick = () => page("history");
+  get("brand").onclick = () => navigate("home");
   get("leagueLink").onclick = () => {
-    page("profile");
+    navigate("profile");
     requestAnimationFrame(() => get("leagueHeading").scrollIntoView({ block: "start" }));
   };
   get("resultClose").onclick = () => get("resultDialog").close();
@@ -112,7 +109,16 @@ function setupShell() {
     if (["local", "bot"].includes(state.mode)) {
       const { mode, seconds, level, increment } = state;
       action(async () => {
-        accept(await api("new", { mode, seconds, level, increment }));
+        accept(
+          await api("new", {
+            mode,
+            seconds,
+            level,
+            increment,
+            device: state.device,
+            color: mode === "bot" ? state.color : "white",
+          })
+        );
         page("game");
       });
     } else {
@@ -137,10 +143,7 @@ function setupShell() {
       const data = await api("room/" + id + "/replay");
       downloadGame(id, data.pgn);
       NexAudio.play(76);
-      const fav = favoriteIds();
-      fav.add(id);
-      savePref("favorite-games", JSON.stringify([...fav].slice(-200)));
-      el.replaceChildren(symbol("check", 16), tr("В избранном"));
+      success("PGN сохранён");
     } catch (e) {
       get("ending").textContent = e.message;
     } finally {
@@ -183,8 +186,10 @@ function avatar(name, photo) {
 function person(side, s, final = false) {
   const name =
     s.mode === "demo"
-      ? "NEX · " + tr(side === "white" ? "Белые" : "Чёрные")
-      : localizedName(s[side]) || tr("Ожидание");
+      ? "Chess · " + tr(side === "white" ? "Белые" : "Чёрные")
+      : s.mode === "local" && (s.device || side === "black")
+        ? tr(side === "black" ? "Игрок 2" : "Игрок 1")
+        : localizedName(s[side]) || tr("Ожидание");
   const box = node("div", undefined, "person"),
     info = s.people?.[side],
     text = node("span");
@@ -230,15 +235,14 @@ function downloadGame(id, pgn) {
   const path = URL.createObjectURL(new Blob([pgn], { type: "application/x-chess-pgn;charset=utf-8" }));
   const a = node("a");
   a.href = path;
-  a.download = "nex-chess-" + id + ".pgn";
+  a.download = "Chess-" + id + ".pgn";
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(path), 2000);
 }
 function queueResult(s) {
-  if (!["1-0", "0-1", "1/2-1/2"].includes(s.result) || scheduledId === s.id || presented.has(s.id))
-    return;
+  if (!["1-0", "0-1", "1/2-1/2"].includes(s.result) || scheduledId === s.id || presented.has(s.id)) return;
   const token = ++resultToken;
   scheduledId = s.id;
   function afterMove() {
@@ -283,14 +287,6 @@ function showResult(s) {
     .join(" · ");
   const decor = $("celebrate");
   decor.replaceChildren(symbol(won ? "trophy" : draw ? "draw" : "chess", 50));
-  if (won && !reducedMotion())
-    for (let i = 0; i < 22; i++) {
-      const dot = node("i");
-      dot.style.setProperty("--x", Math.round(140 * Math.cos(i * 2.4)) + "px");
-      dot.style.setProperty("--y", Math.round(45 * Math.sin(i * 2.4)) + "px");
-      dot.style.animationDelay = i * 23 + "ms";
-      decor.append(dot);
-    }
   $("duo").replaceChildren(
     person("white", s, true),
     node("b", draw ? "½–½" : white ? "1–0" : "0–1", "final-score"),
@@ -336,21 +332,27 @@ function showOpening() {
     s.legal
   );
 }
-async function dashboard() {
+async function dashboard(restore = false) {
   if (!account) return;
   const version = ++homeVersion;
   homeFrom = "";
   $("homeBoard").onclick = null;
-  showOpening();
+  if (
+    !$("homeBoard").childElementCount ||
+    $("homeBoard").dataset.preview ||
+    $("homeBoard").dataset.resume ||
+    $("homeBoard").querySelector(".selected")
+  )
+    showOpening();
+  delete $("homeBoard").dataset.preview;
   const info = $("welcome"),
     resume = $("resumeGame");
   info.replaceChildren(
     avatar(localizedName(account.name), account.avatar),
     node("strong", localizedName(account.name))
   );
-  $("openProfile").replaceChildren(avatar(localizedName(account.name), account.avatar));
+  $("formLine").replaceChildren();
   $("leagueLink").replaceChildren(symbol("trophy"), tr("Лиги"));
-  $("historyLink").replaceChildren(symbol("history"), tr("История"));
   resume.hidden = true;
   try {
     const data = await api("dashboard");
@@ -360,8 +362,18 @@ async function dashboard() {
       symbol("trophy"),
       tr(data.tier || "Лиги") + (data.tier ? tr(" лига") : "")
     );
-    for (const result of data.recent) $("historyLink").append(resultIcon(result));
+    for (const result of data.recent) $("formLine").append(resultIcon(result));
+    $("homeBoard").dataset.resume = data.active ? "yes" : "";
     if (data.active) {
+      if (restore && !busy && !data.active.waiting) {
+        const current = await api("room/" + data.active.id);
+        if (version !== homeVersion || tab !== "home" || busy) return;
+        if (!current.result) {
+          accept(current);
+          page("game");
+          return;
+        }
+      }
       const open = () =>
         action(async () => {
           accept(await api("room/" + data.active.id));
@@ -405,6 +417,17 @@ function profileDetail(p, own) {
     tile.append(node("strong", value), node("small", tr(label)));
     stats.append(tile);
   }
+  if (own)
+    for (const [label, value] of [
+      ["Рекорд Elo", p.peak],
+      ["Победы матом", p.mates],
+      ["Точность ходов", p.accuracy == null ? "—" : p.accuracy + "%"],
+      ["Разобрано ходов", p.analyzed],
+    ]) {
+      const metric = node("div", undefined, "metric");
+      metric.append(node("strong", value), node("small", tr(label)));
+      stats.append(metric);
+    }
   const root = node("div");
   root.append(summary, stats);
   if (own && p.recent.length) {
@@ -434,9 +457,7 @@ function filterReports() {
 function groupOf(id) {
   if (["users", "telegram", "guests", "blocked", "friends", "requests"].includes(id)) return "people";
   if (
-    ["ratings", "rating-history", "bullet", "blitz", "rapid", "classical", "leagues", "medals"].includes(
-      id
-    )
+    ["ratings", "rating-history", "bullet", "blitz", "rapid", "classical", "leagues", "medals"].includes(id)
   )
     return "rating";
   if (["solved", "rush", "survival", "runs-active", "analysis"].includes(id)) return "study";

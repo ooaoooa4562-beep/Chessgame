@@ -1,4 +1,4 @@
-// NEX line icons. The shapes use a common 24-unit grid.
+// Chess line icons. The shapes use a common 24-unit grid.
 const shapes = {
   star: '<path d="m12 2 3 6.5 7 .9-5.1 5 1.4 7-6.3-3.5-6.3 3.5 1.4-7-5.1-5 7-.9z"/>',
   branch:
@@ -72,6 +72,7 @@ const shapes = {
   hint: '<path d="M8 17a10 10 0 0 0-2-4 7 7 0 1 1 12 0 10 10 0 0 0-2 4ZM10 21h4m-2-4v-6"/>',
   palette:
     '<path d="M13 21a9 9 0 1 1 8-10c0 5-7 1-7 5s3 5-1 5Z"/><path stroke-width="3" d="M7 12h.1M10 7h.1m5 1h.1"/>',
+  focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
   fullscreen: '<path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/>',
   wifi: '<path d="M2 8q10-9 20 0M5 12q7-6 14 0m-11 4q4-3 8 0m-4 4h.1"/>',
   link: '<path d="m9 15 6-6M7 11l-2 2a4 4 0 0 0 6 6l2-2m-2-10 2-2a4 4 0 0 1 6 6l-2 2"/>',

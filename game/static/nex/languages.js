@@ -1,22 +1,37 @@
 const LEX = {
-  "Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.":["Permissions can be revoked at any time. AI-assisted games do not count in stats.","Ruxsatni istalgan vaqtda bekor qilish mumkin. AI yordamidagi o‘yin statistikaga kirmaydi."],
-  "Остановить автоигру":["Stop autoplay","Avtoo‘yinni to‘xtatish"],
-  "Уровень автоигры":["Autoplay level","Avtoo‘yin darajasi"],
-  "Подсказки Stockfish разрешены":["Stockfish hints permitted","Stockfish maslahatlariga ruxsat berilgan"],
-  "Тренировочная партия с помощью ИИ · вне статистики":["AI-assisted practice · not counted in stats","AI yordamidagi mashg‘ulot · statistikaga kirmaydi"],
-  "Автоматическая победа (демо)": ["Automatic win (demo)","Avtomatik g‘alaba (demo)"],
-  "Подсказка": ["Hint","Maslahat"],
-  "Нужно согласие соперника": ["Opponent consent required","Raqib roziligi kerak"],
-  "Завершить как тестовую победу? Она не учитывается в статистике.": ["Finish as a test win? It does not count in statistics.","Sinov g‘alabasi sifatida tugatilsinmi? Statistikaga kirmaydi."],
-  "Тестовая победа (без статистики)": ["Test win (not counted)","Sinov g‘alabasi (hisoblanmaydi)"],
-  "Переподключить Telegram": ["Reconnect Telegram","Telegramni qayta ulash"],
-  "Разрешить создателю подсказки Stockfish в этой тренировочной партии": ["Allow creator to use Stockfish hints in this practice game","Mashg‘ulotda yaratuvchiga Stockfish maslahatlariga ruxsat berish"],
-  "Подсказки разрешены только с твоего согласия. Без рейтинга.": ["Hints require your consent. Unrated.","Maslahatlar roziligingiz bilan. Reytingsiz."],
-  "Premium required": ["Premium required","Premium talab qilinadi"],
-  "Deep analysis limit: 6 new moves/min": ["Deep analysis limit: 6 new moves/min","Chuqur tahlil: daqiqasiga 6 yangi yurish"],
+  "Сравнить ходы": ["Compare moves", "Yurishlarni solishtirish"],
+  "До хода": ["Before move", "Yurishdan oldin"],
+  "После хода": ["After move", "Yurishdan keyin"],
+  "Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.": [
+    "Permissions can be revoked at any time. AI-assisted games do not count in stats.",
+    "Ruxsatni istalgan vaqtda bekor qilish mumkin. AI yordamidagi o‘yin statistikaga kirmaydi.",
+  ],
+  "Остановить автоигру": ["Stop autoplay", "Avtoo‘yinni to‘xtatish"],
+  "Уровень автоигры": ["Autoplay level", "Avtoo‘yin darajasi"],
+  "Подсказки Stockfish разрешены": ["Stockfish hints permitted", "Stockfish maslahatlariga ruxsat berilgan"],
+  "Тренировочная партия с помощью ИИ · вне статистики": [
+    "AI-assisted practice · not counted in stats",
+    "AI yordamidagi mashg‘ulot · statistikaga kirmaydi",
+  ],
+  "Автоматическая победа (демо)": ["Automatic win (demo)", "Avtomatik g‘alaba (demo)"],
+  Подсказка: ["Hint", "Maslahat"],
+  "Нужно согласие соперника": ["Opponent consent required", "Raqib roziligi kerak"],
+  "Завершить как тестовую победу? Она не учитывается в статистике.": [
+    "Finish as a test win? It does not count in statistics.",
+    "Sinov g‘alabasi sifatida tugatilsinmi? Statistikaga kirmaydi.",
+  ],
+  "Тестовая победа (без статистики)": ["Test win (not counted)", "Sinov g‘alabasi (hisoblanmaydi)"],
+  "Переподключить Telegram": ["Reconnect Telegram", "Telegramni qayta ulash"],
+  "Разрешить создателю подсказки Stockfish в этой тренировочной партии": [
+    "Allow creator to use Stockfish hints in this practice game",
+    "Mashg‘ulotda yaratuvchiga Stockfish maslahatlariga ruxsat berish",
+  ],
+  "Подсказки разрешены только с твоего согласия. Без рейтинга.": [
+    "Hints require your consent. Unrated.",
+    "Maslahatlar roziligingiz bilan. Reytingsiz.",
+  ],
   "Не удалось подключиться к Telegram.": ["Could not connect to Telegram.", "Telegramga ulanib bo‘lmadi."],
   Повторить: ["Retry", "Qayta urinish"],
-  "NEXUS · шахматная арена": ["NEXUS · chess arena", "NEXUS · shaxmat maydoni"],
   Тема: ["Theme", "Mavzu"],
   Звук: ["Sound", "Ovoz"],
   Анимация: ["Animation", "Animatsiya"],
@@ -71,16 +86,12 @@ const LEX = {
   Копировать: ["Copy", "Nusxalash"],
   Поделиться: ["Share", "Ulashish"],
   Ходы: ["Moves", "Yurishlar"],
-  "Разрешить зрителей в этой партии": [
-    "Allow spectators in this game",
-    "Bu o‘yinda tomoshabinlarga ruxsat",
-  ],
+  "Разрешить зрителей в этой партии": ["Allow spectators in this game", "Bu o‘yinda tomoshabinlarga ruxsat"],
   "Обзор партии / PGN": ["Game review / PGN", "O‘yin tahlili / PGN"],
   "½ Требовать ничью по правилам": ["½ Claim a draw", "½ Durang talab qilish"],
   "Сдаться / завершить": ["Resign / finish", "Taslim bo‘lish / tugatish"],
   "История партий": ["Game history", "O‘yinlar tarixi"],
   Профиль: ["Profile", "Profil"],
-  "Лиги NEX Chess": ["NEX Chess leagues", "NEX Chess ligalari"],
   "Рейтинг Elo": ["Elo rating", "Elo reytingi"],
   "Таблица лидеров": ["Leaderboard", "Yetakchilar jadvali"],
   "Только друзья": ["Friends only", "Faqat do‘stlar"],
@@ -150,7 +161,6 @@ const LEX = {
   ],
   "Ссылка скопирована": ["Link copied", "Havola nusxalandi"],
   "Скопируй код вручную": ["Copy the code manually", "Kodni qo‘lda nusxalang"],
-  "Сыграем в NEX Chess?": ["Play NEX Chess with me?", "NEX Chess o‘ynaymizmi?"],
   "Отменить поиск?": ["Cancel search?", "Qidiruv bekor qilinsinmi?"],
   "Завершить эту партию?": ["End this game?", "O‘yin tugatilsinmi?"],
   "Пока нет партий": ["No games yet", "Hozircha o‘yinlar yo‘q"],
@@ -275,10 +285,7 @@ const LEX = {
   "Друг не найден": ["Friend not found", "Do‘st topilmadi"],
   "Неверный код друга": ["Invalid friend code", "Noto‘g‘ri do‘st kodi"],
   "Игрок не найден": ["Player not found", "O‘yinchi topilmadi"],
-  "Заявка или дружба уже существует": [
-    "Request or friendship already exists",
-    "So‘rov yoki do‘stlik mavjud",
-  ],
+  "Заявка или дружба уже существует": ["Request or friendship already exists", "So‘rov yoki do‘stlik mavjud"],
   "Заявка не найдена": ["Request not found", "So‘rov topilmadi"],
   "Недопустимое действие": ["Invalid action", "Mumkin bo‘lmagan amal"],
   "Ничья по соглашению доступна в активной онлайн-партии": [
@@ -389,10 +396,7 @@ const LEX = {
   "Трансляция недоступна": ["Broadcast unavailable", "Translyatsiya mavjud emas"],
   "Неверная настройка": ["Invalid setting", "Noto‘g‘ri sozlama"],
   "Настройка недоступна": ["Setting unavailable", "Sozlama mavjud emas"],
-  "Заверши активную рейтинговую партию": [
-    "Finish the active rated game",
-    "Faol reytingli o‘yinni tugating",
-  ],
+  "Заверши активную рейтинговую партию": ["Finish the active rated game", "Faol reytingli o‘yinni tugating"],
   "Неверный номер хода": ["Invalid move number", "Noto‘g‘ri yurish raqami"],
   "Лимит анализа: 20 новых ходов в минуту": [
     "Analysis limit: 20 new moves per minute",
@@ -547,10 +551,7 @@ const LEX = {
   "Правило 75 ходов": ["75-move rule", "75 yurish qoidasi"],
   "Предложить ничью": ["Offer draw", "Durang taklif qilish"],
   Предход: ["Premove", "Oldindan yurish"],
-  "Прервать активную нерейтинговую партию": [
-    "Abort active unrated game",
-    "Reytingsiz o‘yinni to‘xtatish",
-  ],
+  "Прервать активную нерейтинговую партию": ["Abort active unrated game", "Reytingsiz o‘yinni to‘xtatish"],
   "Принять реванш": ["Accept rematch", "Qayta o‘yinni qabul qilish"],
   "Причина действия": ["Reason for action", "Amal sababi"],
   "Продолжить партию": ["Resume game", "O‘yinni davom ettirish"],
@@ -612,10 +613,7 @@ const LEX = {
     "Only active unrated games may be aborted",
     "Faqat faol reytingsiz o‘yinni to‘xtatish mumkin",
   ],
-  "Owner account cannot be modified": [
-    "Owner account cannot be modified",
-    "Egasining hisobi himoyalangan",
-  ],
+  "Owner account cannot be modified": ["Owner account cannot be modified", "Egasining hisobi himoyalangan"],
   "Pending request not found": ["Pending request not found", "So‘rov topilmadi"],
   "Position changed": ["Position changed", "Vaziyat o‘zgardi"],
   "Private demo only": ["Private demo only", "Faqat yopiq namoyish"],
@@ -807,12 +805,142 @@ let locale = "ru";
 try {
   const stored = localStorage.getItem("nex-language");
   const tgLang = window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code?.split("-")[0];
-  locale = ["ru", "en", "uz"].includes(stored)
-    ? stored
-    : ["ru", "en", "uz"].includes(tgLang)
-      ? tgLang
-      : "ru";
+  locale = ["ru", "en", "uz"].includes(stored) ? stored : ["ru", "en", "uz"].includes(tgLang) ? tgLang : "ru";
 } catch (_) {}
+Object.assign(LEX, {
+  "Игрок 2": ["Player 2", "2-o‘yinchi"],
+  "Игрок 1": ["Player 1", "1-o‘yinchi"],
+  Сдаться: ["Resign", "Taslim bo‘lish"],
+  Играть: ["Play", "O‘ynash"],
+  "Войти по коду": ["Join by code", "Kod bilan kirish"],
+  Рейтинговая: ["Rated", "Reytingli"],
+  "Настроить часы": ["Custom clock", "Soatni sozlash"],
+  "Одно устройство": ["One device", "Bitta qurilma"],
+  "Цвет против ИИ": ["Side vs computer", "Kompyuterga qarshi rang"],
+  Случайный: ["Random", "Tasodifiy"],
+  "На двоих без интернета": ["Play offline on this device", "Bir qurilmada oflayn o‘ynash"],
+  "Продолжить на устройстве": ["Resume on this device", "Qurilmada davom etish"],
+  "На устройстве": ["On this device", "Shu qurilmada"],
+  "Проверить звук": ["Test sound", "Ovozni tekshirish"],
+  "Chess · Админ-панель": ["Chess · Administration", "Chess · Boshqaruv"],
+  Светлая: ["Light", "Yorug‘"],
+  Тёмная: ["Dark", "Qorong‘i"],
+  Сосна: ["Pine", "Qarag‘ay"],
+  Орех: ["Walnut", "Yong‘oq"],
+  Фарфор: ["Porcelain", "Chinni"],
+  Полночь: ["Midnight", "Yarim tun"],
+  Гранат: ["Garnet", "Anor"],
+  Лагуна: ["Lagoon", "Laguna"],
+  Янтарь: ["Amber", "Kahrabo"],
+  Ирис: ["Iris", "Gulsapsar"],
+  Терракота: ["Terracotta", "Terakota"],
+  Графит: ["Graphite", "Grafit"],
+  Подтвердить: ["Confirm", "Tasdiqlash"],
+  Выход: ["Leave", "Chiqish"],
+  Выйти: ["Leave", "Chiqish"],
+  "Выйти из партии?": ["Leave this game?", "O‘yindan chiqasizmi?"],
+  "Продолжить игру": ["Keep playing", "Davom etish"],
+  "Партия сохранится. Часы продолжат идти.": [
+    "The game will be saved. The clock will keep running.",
+    "O‘yin saqlanadi. Soat yurishda davom etadi.",
+  ],
+  "К партии можно вернуться с главного экрана.": [
+    "Resume the game from the Play screen.",
+    "O‘yinga asosiy ekrandan qaytishingiz mumkin.",
+  ],
+  "Завершить партию?": ["End this game?", "O‘yin tugatilsinmi?"],
+  Завершить: ["End game", "Tugatish"],
+  "Сыграть ещё раз?": ["Play again?", "Yana o‘ynaysizmi?"],
+  "Принять реванш?": ["Accept the rematch?", "Qayta o‘ynashga rozimisiz?"],
+  "Предложить ничью?": ["Offer a draw?", "Durang taklif qilasizmi?"],
+  "Принять ничью?": ["Accept the draw?", "Durangga rozimisiz?"],
+  "Глубокий анализ": ["Deep analysis", "Chuqur tahlil"],
+  "Код скопирован": ["Code copied", "Kod nusxalandi"],
+  "PGN скопирован": ["PGN copied", "PGN nusxalandi"],
+  "PGN сохранён": ["PGN saved", "PGN saqlandi"],
+  "Подключимся автоматически.": ["We’ll reconnect automatically.", "Avtomatik qayta ulanamiz."],
+  "Добавление от 0 до 60 секунд": [
+    "Choose an increment from 0 to 60 seconds.",
+    "0 dan 60 soniyagacha vaqt qo‘shing.",
+  ],
+  "Хранение на устройстве недоступно": ["Device storage is unavailable", "Qurilmaga saqlab bo‘lmadi"],
+  "Загрузи игру один раз с интернетом": [
+    "Open Chess online once to download offline play.",
+    "Oflayn o‘yin uchun avval internet orqali Chess’ni oching.",
+  ],
+  "Рекорд Elo": ["Peak Elo", "Eng yuqori Elo"],
+  "Победы матом": ["Checkmate wins", "Mot bilan g‘alabalar"],
+  "Точность ходов": ["Move accuracy", "Yurish aniqligi"],
+  "Разобрано ходов": ["Moves analyzed", "Tahlil qilingan yurishlar"],
+  "Три победы чёрными": ["Three wins as Black", "Qora bilan uchta g‘alaba"],
+  "Пять рейтинговых побед": ["Five rated wins", "Beshta reytingli g‘alaba"],
+  "Десять побед матом": ["Ten checkmate wins", "Mot bilan o‘nta g‘alaba"],
+  "Архив платежей": ["Payment archive", "To‘lovlar arxivi"],
+  "Возвраты Stars": ["Stars refunds", "Stars qaytarish"],
+  "Журнал возвратов": ["Refund log", "Qaytarish jurnali"],
+  payments: ["Payments", "To‘lovlar"],
+  stars_net: ["Net Stars", "Sof Stars"],
+  "Демонстрации создателя": ["Creator demos", "Muallif namoyishlari"],
+  "Партии с разрешением тренера": ["Training permissions", "Mashg‘ulot ruxsatlari"],
+  "Тесты победы": ["Victory tests", "G‘alaba sinovlari"],
+  "Истечение времени": ["Timeouts", "Vaqti tugagan"],
+  Сдача: ["Resignation", "Taslim bo‘lish"],
+  "Победы белых": ["White wins", "Oqlar g‘alabalari"],
+  "Победы чёрных": ["Black wins", "Qoralar g‘alabalari"],
+  "Использование подсказок": ["Hint usage", "Maslahatlardan foydalanish"],
+  "Согласия на тренировку": ["Training consent", "Mashg‘ulotga rozilik"],
+  "Переподключения бота": ["Bot reconnections", "Bot qayta ulanishlari"],
+  "Переподключить Telegram": ["Reconnect Telegram", "Telegramga qayta ulanish"],
+  "Сыграем в Chess?": ["Play Chess with me?", "Chess o‘ynaymizmi?"],
+  "Лиги Chess": ["Chess leagues", "Chess ligalari"],
+});
+Object.assign(RU, { payments: "Платежи", stars_net: "Баланс Stars" });
+Object.assign(LEX, {
+  "Only the other player may consent": [
+    "Only the other player may consent",
+    "Faqat raqib rozilik berishi mumkin",
+  ],
+  "Private training only": ["Private training only", "Faqat shaxsiy mashg‘ulot uchun"],
+  "Training unavailable": ["Training unavailable", "Mashg‘ulot mavjud emas"],
+  "Invalid ply": ["Invalid ply", "Yurish raqami noto‘g‘ri"],
+  "Repeat in 3 seconds": ["Repeat in 3 seconds", "3 soniyadan keyin takrorlang"],
+  "Opponent consent required": ["Opponent consent required", "Raqib roziligi kerak"],
+  "Game ended": ["Game ended", "O‘yin tugadi"],
+  "Only your private bot game": ["Only your private bot game", "Faqat kompyuter bilan shaxsiy o‘yinda"],
+  "Confirmation required": ["Confirmation required", "Tasdiqlash kerak"],
+  "Deep analysis limit: 6 new moves/min": [
+    "Deep analysis limit: 6 new moves/min",
+    "Chuqur tahlil uchun daqiqasiga 6 ta yangi yurish mumkin",
+  ],
+  "Webhook registered": ["Webhook registered", "Bot ulandi"],
+  "Another webhook configured; not overwritten": [
+    "Another webhook configured; not overwritten",
+    "Boshqa webhook sozlangan",
+  ],
+  "BOT_TOKEN missing": ["BOT_TOKEN missing", "Bot sozlanmagan"],
+  "Render hostname missing": ["Render hostname missing", "Bot manzili sozlanmagan"],
+  "BOT_USERNAME does not match BOT_TOKEN": [
+    "BOT_USERNAME does not match BOT_TOKEN",
+    "Bot nomi va tokenini tekshiring",
+  ],
+});
+Object.assign(RU, {
+  "Only the other player may consent": "Согласие даёт второй игрок",
+  "Private training only": "Доступно только в приватной тренировке",
+  "Training unavailable": "Тренировка недоступна",
+  "Invalid ply": "Неверный номер хода",
+  "Repeat in 3 seconds": "Повтори через 3 секунды",
+  "Opponent consent required": "Нужно согласие соперника",
+  "Game ended": "Партия завершена",
+  "Only your private bot game": "Только в своей партии с компьютером",
+  "Confirmation required": "Требуется подтверждение",
+  "Deep analysis limit: 6 new moves/min": "Глубокий анализ доступен для 6 новых ходов в минуту",
+  "Webhook registered": "Бот подключён",
+  "Another webhook configured; not overwritten": "У бота уже есть другой обработчик",
+  "BOT_TOKEN missing": "Бот не настроен",
+  "Render hostname missing": "Адрес бота не настроен",
+  "BOT_USERNAME does not match BOT_TOKEN": "Проверь имя и ключ бота",
+});
 function tr(value) {
   if (typeof value !== "string") return value;
   for (const prefix of ["Включить ", "Отключить ", "Рейтинг "])
@@ -847,10 +975,7 @@ function localizeData(data) {
     return data;
   }
   for (const [key, val] of Object.entries(data)) {
-    if (
-      ["title", "description", "task", "message", "error", "san"].includes(key) &&
-      typeof val === "string"
-    )
+    if (["title", "description", "task", "message", "error", "san"].includes(key) && typeof val === "string")
       data[key] = translatedLabel(val);
     else if (key === "tiers" && Array.isArray(val)) data[key] = val.map(tr);
     else if (val && typeof val === "object") localizeData(val);

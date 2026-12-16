@@ -4,7 +4,7 @@
 // stays out of the LRU: retain only the current track and a fading predecessor.
 const NexAudio = (() => {
   const { cues, label } = NEX_BANK;
-  const defaults = { fx: 76, music: 18, alerts: 54, ui: 32 };
+  const defaults = { fx: 78, music: 14, alerts: 48, ui: 22 };
   const names = {
     fx: "Эффекты|Effects|Effektlar",
     music: "Музыка|Music|Musiqa",
@@ -19,7 +19,11 @@ const NexAudio = (() => {
   const seen = new Set(),
     last = new Map(),
     delays = new Set();
-  const cap = 2621440;
+  const cap = (navigator.deviceMemory || 4) <= 2 ? 1500000 : 2621440;
+  const variation = (id) => (id <= 18 ? 0.974 + Math.random() * 0.052 : 1);
+  let testing = false,
+    testTimer,
+    duckUntil = 0;
   let enabled = true,
     ctx,
     master,
@@ -77,103 +81,245 @@ const NexAudio = (() => {
       buses[key] = gain;
     }
   }
-  // Android Telegram WebView may leave AudioContext suspended or reject MP3 decoding.
-  // Use the browser's native media pipeline there, with a Web Audio fallback elsewhere.
-  let native = /Android/i.test(navigator.userAgent), activated = false, unlocking = null;
-  let nativeTrack = null, nativeTarget = 0, nativeSerial = 0;
+  // Try the low-latency graph on both mobile platforms. A stalled context,
+  // unsupported decoder or disabled Web Audio falls back to HTMLMediaElement.
+  let native = false,
+    activated = false,
+    unlocking = null;
+  let nativeTrack = null,
+    nativeTarget = 0,
+    nativeSerial = 0;
+  let retiringMedia = null;
+  const fades = new WeakMap();
+  function fade(a, to, duration = 300, done = null) {
+    if (!a) return;
+    clearInterval(fades.get(a));
+    const from = a.volume,
+      start = performance.now();
+    const id = setInterval(() => {
+      const t = Math.min(1, (performance.now() - start) / duration);
+      a.volume = Math.max(0, Math.min(1, from + (to - from) * t));
+      if (t >= 1) {
+        clearInterval(id);
+        fades.delete(a);
+        done?.();
+      }
+    }, 40);
+    fades.set(a, id);
+  }
+  function duckNative() {
+    if (!nativeTrack || demo) return;
+    duckUntil = performance.now() + 550;
+    fade(nativeTrack, levels.music * 0.002, 70);
+    setTimeout(() => {
+      if (performance.now() >= duckUntil && !demo && enabled) fade(nativeTrack, levels.music / 100, 460);
+    }, 570);
+  }
+  function checkStarted(id) {
+    if (!testing || id !== 1) return;
+    clearTimeout(testTimer);
+    testing = false;
+    el("audioQuickStatus").textContent = label("Воспроизведение началось|Playback started|Ijro boshlandi");
+  }
   const nativeVoices = [];
   const canPlay = () => enabled && !document.hidden && (native ? activated : ctx?.state === "running");
   const audioStatus = () => {
-    const node=el("audioQuickStatus");
-    if(node)node.textContent=!enabled?label("Звук выключен|Audio off|Ovoz o‘chiq"):
-      label("Аудио|Audio|Ovoz")+": "+(native?"MP3":(ctx?.state||"ready"));
+    const node = el("audioQuickStatus");
+    if (node && !testing) node.textContent = enabled ? "" : label("Звук выключен|Audio off|Ovoz o‘chiq");
   };
   function media() {
-    const a=new Audio();
-    a.preload="auto";
-    a.setAttribute("playsinline","");
+    const a = new Audio();
+    a.preload = "auto";
+    a.setAttribute("playsinline", "");
     return a;
   }
   function mediaStop(a) {
-    if(!a)return;
-    a.onended=null;
-    a.onerror=null;
+    if (!a) return;
+    clearInterval(fades.get(a));
+    a.onended = null;
+    a.onplaying = null;
+    a.onerror = null;
     a.pause();
-    try{a.currentTime=0}catch{}
+    try {
+      a.currentTime = 0;
+    } catch {}
   }
   function mediaNotice(error) {
     failure();
-    const node=el("audioQuickStatus");
-    if(node)node.textContent=label("Нажми «Проверить звук»|Tap Test sound|Ovozni tekshiring")+" · "+(error?.name||"MP3");
+    const node = el("audioQuickStatus");
+    if (node)
+      node.textContent =
+        label("Нажми «Проверить звук»|Tap Test sound|Ovozni tekshiring") + " · " + (error?.name || "MP3");
   }
-  function mediaStarted(id,a) {
-    audioStatus();
-    document.dispatchEvent(new CustomEvent("nex:audio",{detail:{id,group:cues[id-1].group,duration:Number.isFinite(a.duration)?a.duration:0}}));
+  function mediaStarted(id, a) {
+    // play() may resolve before the playback position moves in a WebView.
+    const url = a.src,
+      since = performance.now();
+    function probe() {
+      if (a.src !== url || a.error) return;
+      if (a.currentTime > 0 && a.readyState >= 2) {
+        checkStarted(id);
+        document.dispatchEvent(
+          new CustomEvent("nex:audio", {
+            detail: { id, group: cues[id - 1].group, duration: Number.isFinite(a.duration) ? a.duration : 0 },
+          })
+        );
+      } else if (!a.paused && performance.now() - since < 1300) setTimeout(probe, 25);
+      else if (!a.paused) mediaNotice();
+    }
+    probe();
   }
   function nativeClear() {
-    for(const v of nativeVoices){v.token++;mediaStop(v.a);v.busy=false}
-  }
-  function nativeEffect(id,audition=false) {
-    if(!canPlay()||!levels[cues[id-1].group]||(!audition&&demo))return;
-    const cue=cues[id-1];
-    let voice=nativeVoices.find(v=>!v.busy||v.a.ended||v.a.paused);
-    if(!voice&&nativeVoices.length<5){voice={a:media(),busy:false,token:0,priority:0};nativeVoices.push(voice)}
-    if(!voice){
-      voice=[...nativeVoices].sort((a,b)=>a.priority-b.priority)[0];
-      if(!audition&&voice.priority>cue.priority)return;
+    for (const v of nativeVoices) {
+      v.token++;
+      mediaStop(v.a);
+      v.busy = false;
     }
-    const a=voice.a, token=++voice.token;
-    mediaStop(a);voice.busy=true;voice.priority=cue.priority;voice.group=cue.group;
-    a.src=cue.url;a.volume=levels[cue.group]/100;a.muted=false;
-    const ended=()=>{if(voice.token!==token)return;voice.busy=false;if(audition&&demo===id)endPreview()};
-    a.onended=ended;
-    a.onerror=()=>{if(voice.token!==token)return;voice.busy=false;mediaNotice(a.error);if(audition&&demo===id)endPreview()};
-    try{
-      Promise.resolve(a.play()).then(()=>{if(voice.token===token)mediaStarted(id,a)}).catch(e=>{
-        if(voice.token!==token)return;
-        voice.busy=false;mediaNotice(e);if(audition&&demo===id)endPreview()
-      });
-    }catch(e){voice.busy=false;mediaNotice(e)}
+  }
+  function nativeEffect(id, audition = false) {
+    if (!canPlay() || !levels[cues[id - 1].group] || (!audition && demo)) return;
+    const cue = cues[id - 1];
+    let voice = nativeVoices.find((v) => !v.busy || v.a.ended || v.a.paused);
+    if (!voice && nativeVoices.length < 5) {
+      voice = { a: media(), busy: false, token: 0, priority: 0 };
+      nativeVoices.push(voice);
+    }
+    if (!voice) {
+      voice = [...nativeVoices].sort((a, b) => a.priority - b.priority)[0];
+      if (!audition && voice.priority > cue.priority) return;
+    }
+    const a = voice.a,
+      token = ++voice.token;
+    mediaStop(a);
+    voice.busy = true;
+    voice.priority = cue.priority;
+    voice.group = cue.group;
+    a.src = cue.url;
+    a.volume = levels[cue.group] / 100;
+    a.muted = false;
+    a.playbackRate = audition ? 1 : variation(id);
+    if (cue.priority >= 3) duckNative();
+    const ended = () => {
+      if (voice.token !== token) return;
+      voice.busy = false;
+      if (audition && demo === id) endPreview();
+    };
+    a.onended = ended;
+    a.onerror = () => {
+      if (voice.token !== token) return;
+      voice.busy = false;
+      mediaNotice(a.error);
+      if (audition && demo === id) endPreview();
+    };
+    try {
+      Promise.resolve(a.play())
+        .then(() => {
+          if (voice.token === token) mediaStarted(id, a);
+        })
+        .catch((e) => {
+          if (voice.token !== token) return;
+          voice.busy = false;
+          mediaNotice(e);
+          if (audition && demo === id) endPreview();
+        });
+    } catch (e) {
+      voice.busy = false;
+      mediaNotice(e);
+    }
   }
   function nativeMusic() {
-    const id=canPlay()&&levels.music?(demo>90?demo:desired):0;
-    if(nativeTarget===id&&(!id||nativeTrack&&!nativeTrack.paused)) {
-      if(nativeTrack)nativeTrack.volume=demo&&demo<=90?0:levels.music/100;
+    const id = canPlay() && levels.music ? (demo > 90 ? demo : desired) : 0;
+    if (nativeTarget === id && (!id || (nativeTrack && !nativeTrack.paused))) {
+      if (nativeTrack && performance.now() >= duckUntil)
+        fade(nativeTrack, demo && demo <= 90 ? 0 : levels.music / 100, 120);
       return;
     }
-    if(!nativeTrack)nativeTrack=media();
-    const a=nativeTrack, gen=++nativeSerial;
-    mediaStop(a);nativeTarget=id;
-    if(!id)return;
-    a.src=cues[id-1].url;
-    a.loop=demo<=90&&id>=92&&id<=95;
-    a.volume=demo&&demo<=90?0:levels.music/100;a.muted=false;
-    a.onended=()=>{
-      if(gen!==nativeSerial)return;
-      nativeTarget=0;
-      if(demo>90)endPreview();
-      else {desired=id===91?92:0;nativeMusic()}
+    if (retiringMedia) {
+      mediaStop(retiringMedia);
+      retiringMedia = null;
+    }
+    if (nativeTrack) {
+      const old = nativeTrack;
+      old.onended = old.onerror = null;
+      if (!canPlay() || !levels.music || demo) mediaStop(old);
+      else {
+        retiringMedia = old;
+        fade(old, 0, 380, () => {
+          mediaStop(old);
+          if (retiringMedia === old) retiringMedia = null;
+        });
+      }
+    }
+    const gen = ++nativeSerial;
+    nativeTarget = id;
+    nativeTrack = null;
+    if (!id) return;
+    const a = (nativeTrack = media());
+    a.src = cues[id - 1].url;
+    a.loop = demo <= 90 && id >= 92 && id <= 95;
+    a.volume = 0;
+    a.muted = false;
+    a.onended = () => {
+      if (gen !== nativeSerial) return;
+      nativeTarget = 0;
+      if (demo > 90) endPreview();
+      else {
+        desired = id === 91 ? 92 : 0;
+        nativeMusic();
+      }
     };
-    a.onerror=()=>{if(gen!==nativeSerial)return;nativeTarget=0;mediaNotice(a.error);if(demo>90)endPreview()};
-    try{Promise.resolve(a.play()).then(()=>{if(gen===nativeSerial)mediaStarted(id,a)}).catch(e=>{
-      if(gen!==nativeSerial)return;
-      nativeTarget=0;mediaNotice(e);if(demo>90)endPreview()
-    })}catch(e){nativeTarget=0;mediaNotice(e)}
+    a.onerror = () => {
+      if (gen !== nativeSerial) return;
+      nativeTarget = 0;
+      mediaNotice(a.error);
+      if (demo > 90) endPreview();
+    };
+    try {
+      Promise.resolve(a.play())
+        .then(() => {
+          if (gen === nativeSerial) {
+            fade(a, demo && demo <= 90 ? 0 : levels.music / 100, demo ? 80 : 450);
+            mediaStarted(id, a);
+          }
+        })
+        .catch((e) => {
+          if (gen !== nativeSerial) return;
+          nativeTarget = 0;
+          mediaNotice(e);
+          if (demo > 90) endPreview();
+        });
+    } catch (e) {
+      nativeTarget = 0;
+      mediaNotice(e);
+    }
   }
   function useNative() {
-    if(native)return;
-    try{clear();retire(.05);loading?.abort();loading=null;version++;ctx?.suspend().catch(()=>{})}catch{}
-    native=true;requested=0;audioStatus();
+    if (native) return;
+    try {
+      clear();
+      retire(0.05);
+      loading?.abort();
+      loading = null;
+      version++;
+      ctx?.suspend().catch(() => {});
+    } catch {}
+    native = true;
+    requested = 0;
+    audioStatus();
   }
   async function unlock() {
     if (!enabled || document.hidden) return;
     try {
-      if(!native){
+      if (!navigator.onLine && !native && !ctx) {
+        // The offline shell may lack music. Cached board sounds still work.
+        desired = 0;
+      }
+      if (!native) {
         create();
-        if(!ctx)useNative();
-        else if(ctx.state!=="running"){
-          await Promise.race([ctx.resume(),new Promise(resolve=>setTimeout(resolve,500))]);
-          if(ctx.state!=="running")useNative();
+        if (!ctx) useNative();
+        else if (ctx.state !== "running") {
+          await Promise.race([ctx.resume(), new Promise((resolve) => setTimeout(resolve, 500))]);
+          if (ctx.state !== "running") useNative();
         }
       }
       if (!canPlay()) return;
@@ -181,7 +327,7 @@ const NexAudio = (() => {
       if (!native && !primed) {
         primed = true;
         // Two requests at a time, prioritising the board over library sounds.
-        const warm = [1, 7, 2, 9, 8, 11, 3, 4, 5, 6, 42, 66, 21, 20, 10, 12, 13, 14, 15];
+        const warm = navigator.connection?.saveData ? [1, 7, 11] : [1, 7, 11, 2, 42, 21, 9, 3, 4, 5, 6];
         const worker = async () => {
           while (warm.length && canPlay()) {
             const id = warm.shift();
@@ -193,13 +339,13 @@ const NexAudio = (() => {
       }
       if (!launched) {
         launched = true;
-        play(79);
-        if (desired === 92 && !navigator.connection?.saveData) desired = 91;
+        if (desired === 92 && navigator.onLine) play(79);
+        if (desired === 92 && navigator.onLine && !navigator.connection?.saveData) desired = 91;
       }
       syncMusic();
     } catch (e) {
       useNative();
-      if(canPlay())nativeMusic();
+      if (canPlay()) nativeMusic();
       else mediaNotice(e);
     }
   }
@@ -243,12 +389,28 @@ const NexAudio = (() => {
     active.delete(source);
   }
   function started(id, source) {
-    // No player data or requests. Also useful to follow actual starts in tests.
-    document.dispatchEvent(
-      new CustomEvent("nex:audio", {
-        detail: { id, group: cues[id - 1].group, duration: source.buffer.duration },
-      })
-    );
+    // Verify the rendering clock advanced after source.start(). A suspended
+    // graph must never report a successful audition.
+    const before = ctx.currentTime,
+      since = performance.now();
+    function verify() {
+      if (document.hidden || !enabled || native) return;
+      if (ctx.state === "running" && ctx.currentTime > before) {
+        checkStarted(id);
+        document.dispatchEvent(
+          new CustomEvent("nex:audio", {
+            detail: { id, group: cues[id - 1].group, duration: source.buffer.duration },
+          })
+        );
+      } else if (performance.now() - since < 500) setTimeout(verify, 18);
+      else if (active.has(source) || track?.source === source) {
+        const audition = demo === id;
+        useNative();
+        if (id <= 90) nativeEffect(id, audition);
+        nativeMusic();
+      }
+    }
+    setTimeout(verify, 18);
   }
   function failure() {
     notice.textContent = label("Не удалось воспроизвести звук|Could not play audio|Ovoz ijro etilmadi");
@@ -256,35 +418,35 @@ const NexAudio = (() => {
   function play(id, key = "", delay = 0) {
     if (!Number.isInteger(id) || id < 1 || id > 90) return;
     if (!canPlay() || demo || !levels[cues[id - 1].group]) return;
+    if (!key) {
+      const t = performance.now();
+      if (t - (last.get(id) ?? -Infinity) < (id === 75 ? 1100 : id >= 66 ? 125 : 70)) return;
+      last.set(id, t);
+    }
     if (key) {
       const stamp = id + "/" + key;
       if (seen.has(stamp)) return;
       seen.add(stamp);
       if (seen.size > 256) seen.delete(seen.values().next().value);
     }
-    if (!canPlay() || demo || !levels[cues[id - 1].group]) return;
     if (delay) {
       const timer = setTimeout(() => {
         delays.delete(timer);
-        if(native)nativeEffect(id);else effect(id, false, !!key);
+        if (native) nativeEffect(id);
+        else effect(id, false, !!key);
       }, delay);
       delays.add(timer);
-    } else if(native)nativeEffect(id);else effect(id, false, !!key);
+    } else if (native) nativeEffect(id);
+    else effect(id, false, !!key);
   }
   async function effect(id, audition = false, keyed = false) {
     const cue = cues[id - 1],
       now = performance.now(),
       serial = epoch;
     if (!canPlay() || !levels[cue.group] || (!audition && demo)) return;
-    // Separate plies can arrive less than 65 ms apart. The key already deduplicates those.
-    if (!audition && !keyed) {
-      if (now - (last.get(id) ?? -Infinity) < (id === 75 ? 800 : 65)) return;
-      last.set(id, now);
-    }
     try {
       const buffer = await load(id);
-      if (!canPlay() || serial !== epoch || !levels[cue.group] || (audition ? demo !== id : demo))
-        return;
+      if (!canPlay() || serial !== epoch || !levels[cue.group] || (audition ? demo !== id : demo)) return;
       if (!audition) {
         if (performance.now() - now > (cue.priority >= 3 ? 3500 : 1600)) return;
         if (active.size >= 5) {
@@ -292,8 +454,8 @@ const NexAudio = (() => {
           if (low.priority > cue.priority) return;
           forget(low);
         }
-        if (cue.priority >= 4) {
-          for (const v of active) if (v.priority === 1) forget(v);
+        if (cue.priority >= 3) {
+          if (cue.priority >= 4) for (const v of active) if (v.priority === 1 && v.cue !== 42) forget(v);
           const p = buses.music.gain,
             t = ctx.currentTime;
           smooth(p, levels.music * 0.003, 0.045);
@@ -304,6 +466,8 @@ const NexAudio = (() => {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.priority = cue.priority;
+      source.cue = id;
+      if (!audition) source.playbackRate.value = variation(id);
       source.connect(buses[cue.group]);
       active.add(source);
       if (audition) demoSource = source;
@@ -317,10 +481,17 @@ const NexAudio = (() => {
       };
       source.start();
       started(id, source);
-    } catch(e) {
-      if(!canPlay()||serial!==epoch)return;
+    } catch (e) {
+      if (!canPlay() || serial !== epoch) return;
+      if (!navigator.onLine) {
+        if (audition) {
+          endPreview();
+          failure();
+        }
+        return;
+      }
       useNative();
-      nativeEffect(id,audition);
+      nativeEffect(id, audition);
       nativeMusic();
     }
   }
@@ -342,9 +513,12 @@ const NexAudio = (() => {
     old.source.stop(ctx.currentTime + seconds + 0.02);
   }
   async function syncMusic() {
-    if(native){nativeMusic();return}
+    if (native) {
+      nativeMusic();
+      return;
+    }
     const id = demo > 90 ? demo : desired;
-    const target = canPlay() && levels.music ? id : 0;
+    const target = canPlay() && levels.music && (navigator.onLine || demo > 90) ? id : 0;
     if (requested === target && (!target || track?.id === target || loading)) return;
     requested = target;
     const gen = ++version;
@@ -387,7 +561,11 @@ const NexAudio = (() => {
     } catch (e) {
       if (gen !== version) return;
       requested = 0;
-      if(activated && e.name!=="AbortError"){useNative();nativeMusic();return}
+      if (activated && navigator.onLine && e.name !== "AbortError") {
+        useNative();
+        nativeMusic();
+        return;
+      }
       if (demo > 90) {
         endPreview();
         failure();
@@ -429,8 +607,14 @@ const NexAudio = (() => {
       epoch++;
       forget(demoSource);
       demoSource = null;
-      if(native){nativeClear();if(wasMusic){nativeSerial++;mediaStop(nativeTrack);nativeTarget=0}}
-      else if (wasMusic) retire(0.24);
+      if (native) {
+        nativeClear();
+        if (wasMusic) {
+          nativeSerial++;
+          mediaStop(nativeTrack);
+          nativeTarget = 0;
+        }
+      } else if (wasMusic) retire(0.24);
       else if (track) smooth(track.gain.gain, 1, 0.26);
       syncMusic();
     }
@@ -442,13 +626,16 @@ const NexAudio = (() => {
       localStorage.setItem("sound", on ? "on" : "off");
     } catch {}
     if (master) smooth(master.gain, on ? 1 : 0, 0.025);
-    if (on) {activated=true;unlock()}
-    else {
+    if (on) {
+      activated = true;
+      unlock();
+    } else {
       clear();
       endPreview();
       syncMusic();
     }
-    previewState();audioStatus();
+    previewState();
+    audioStatus();
   }
   function volume(key, v) {
     levels[key] = v;
@@ -456,7 +643,7 @@ const NexAudio = (() => {
       localStorage.setItem("nex.audio.levels", JSON.stringify(levels));
     } catch {}
     if (buses[key]) smooth(buses[key].gain, v / 100, 0.045);
-    if(native)for(const voice of nativeVoices)if(voice.group===key)voice.a.volume=v/100;
+    if (native) for (const voice of nativeVoices) if (voice.group === key) voice.a.volume = v / 100;
     if (demo && cues[demo - 1].group === key && !v) endPreview();
     if (key === "music") syncMusic();
     previewState();
@@ -501,7 +688,7 @@ const NexAudio = (() => {
         endPreview();
         return;
       }
-      activated=true;
+      activated = true;
       if (!canPlay()) await unlock();
       if (!canPlay()) {
         failure();
@@ -510,10 +697,15 @@ const NexAudio = (() => {
       clear();
       demo = Number(picker.value);
       previewState();
-      if(!native){if (demo > 90) retire(0.16);
-      else if (track) smooth(track.gain.gain, 0, 0.05)}
+      if (!native) {
+        if (demo > 90) retire(0.16);
+        else if (track) smooth(track.gain.gain, 0, 0.05);
+      }
       syncMusic();
-      if (demo <= 90) {if(native)nativeEffect(demo,true);else effect(demo, true)}
+      if (demo <= 90) {
+        if (native) nativeEffect(demo, true);
+        else effect(demo, true);
+      }
     };
     el("audioMixer").addEventListener("toggle", () => {
       if (!el("audioMixer").open) endPreview();
@@ -523,45 +715,62 @@ const NexAudio = (() => {
   }
   controls();
   function gesture(e) {
-    if(!e.isTrusted)return;
-    activated=true;
-    if(!enabled||document.hidden)return;
-    if(native){
-      if(!launched)unlock();
-      else if(!nativeTarget&&desired)nativeMusic();
+    if (!e.isTrusted) return;
+    activated = true;
+    if (!enabled || document.hidden) return;
+    if (native) {
+      if (!launched) unlock();
+      else if (!nativeTarget && desired) nativeMusic();
       return;
     }
-    if((!ctx||ctx.state!=="running")&&!unlocking)
-      unlocking=unlock().finally(()=>{unlocking=null});
+    if ((!ctx || ctx.state !== "running") && !unlocking)
+      unlocking = unlock().finally(() => {
+        unlocking = null;
+      });
   }
   for (const type of ["pointerdown", "touchend", "keydown", "click"])
     document.addEventListener(type, gesture, { capture: true, passive: true });
   function suspend() {
-    if(native){clear();endPreview();nativeSerial++;mediaStop(nativeTrack);nativeTarget=0;return}
+    if (native) {
+      clear();
+      endPreview();
+      nativeSerial++;
+      mediaStop(nativeTrack);
+      nativeTarget = 0;
+      return;
+    }
     if (!ctx) return;
     clear();
     endPreview();
     ctx.suspend().catch(() => {});
   }
   function resume() {
-    if ((ctx||native) && launched && enabled && !document.hidden) unlock();
+    if ((ctx || native) && launched && enabled && !document.hidden) unlock();
   }
   document.addEventListener("visibilitychange", () => (document.hidden ? suspend() : resume()));
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
-  el("audioTest").onclick=()=>{
-    activated=true;
-    enabled=true;
-    try{localStorage.setItem("sound","on")}catch{}
-    for(const key in levels){if(!levels[key])volume(key,defaults[key]);const input=el("volume-"+key);if(input){input.value=levels[key];input.nextElementSibling.textContent=levels[key]+"%"}}
-    if(master)smooth(master.gain,1,.025);
+  el("audioTest").onclick = async () => {
+    if (testing) return;
+    activated = true;
+    if (!enabled || !levels.fx) {
+      el("audioQuickStatus").textContent = label(
+        "Включи звук и эффекты|Enable audio and effects|Ovoz va effektlarni yoqing"
+      );
+      return;
+    }
+    testing = true;
+    el("audioQuickStatus").textContent = label("Проверка…|Testing…|Tekshirilmoqda…");
+    testTimer = setTimeout(() => {
+      testing = false;
+      el("audioQuickStatus").textContent = label(
+        "Воспроизведение не началось|Playback did not start|Ijro boshlanmadi"
+      );
+    }, 3000);
     endPreview();
-    // Direct user gesture: native MP3 playback even when WebAudio is suspended.
-    useNative();
-    nativeEffect(1);
-    nativeMusic();
-    el("soundToggle").textContent=label("Звук: вкл|Sound: on|Ovoz: yoqilgan");
-    audioStatus();
+    if (!canPlay()) await unlock();
+    if (native) nativeEffect(1);
+    else effect(1);
   };
   audioStatus();
   return {

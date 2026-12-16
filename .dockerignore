@@ -25,3 +25,6 @@
 **/.env*
 **/*.pem
 **/*.key
+
+!game/worker.js
+!game/static/nex/chess.LICENSE.txt

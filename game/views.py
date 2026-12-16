@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, time, uuid, threading, atexit
+import os, json, hmac, hashlib, time, uuid, threading, atexit, secrets
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlsplit
 from . import results
@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
 from . import competition, bot_strategy
 from .realtime import notify
-from .admin_access import OWNER, is_owner, blocked, switch_enabled
+from .admin_access import is_owner, blocked, switch_enabled
 
 BOT_LEVELS = {
     1: ("Новичок", 1, 0.08, None),
@@ -116,7 +116,7 @@ def health(request):
     return JsonResponse(
         {
             "ok": True,
-            "version": "2.5.4",
+            "version": "3.0.0",
             "commit": os.getenv("RENDER_GIT_COMMIT", "")[:12],
         }
     )
@@ -178,7 +178,8 @@ def auth(request):
         ):
             return err("Telegram: проверка подписи не пройдена", 403)
     elif not request.session.get("player"):
-        if not switch_enabled("guest-signup"):return err("New guest accounts disabled",503)
+        if not switch_enabled("guest-signup"):
+            return err("New guest accounts disabled", 503)
         request.session["player"] = "guest:" + uuid.uuid4().hex
         request.session["name"] = "Гость"
     if blocked(request.session.get("player", "")):
@@ -191,13 +192,14 @@ def auth(request):
         profile.name = request.session["name"]
         profile.avatar = avatar
         profile.save(update_fields=["name", "avatar"])
-    from .premium import status
     from django.utils.crypto import salted_hmac
     from .models import Medal
+
     return JsonResponse(
         {
-            "premium": status(profile.pk),
-            "earned": list(Medal.objects.filter(profile=profile).values_list("key",flat=True)),
+            "earned": list(
+                Medal.objects.filter(profile=profile).values_list("key", flat=True)
+            ),
             "audio_scope": salted_hmac("nex.audio", profile.pk).hexdigest()[:20],
             "name": request.session["name"],
             "admin": is_owner(request),
@@ -313,11 +315,16 @@ def replay_info(moves):
         replay.push(m)
         if i >= len(moves) - 2:
             frames.append(
-                {"ply": i + 1, "fen": replay.fen(), "uci": uci, "paths": paths,
-                 "mover": mover.symbol().lower(),
-                 "taken": victim.symbol().lower() if victim else "",
-                 "en_passant": ep,
-                 "check_type": check_type(replay, m)}
+                {
+                    "ply": i + 1,
+                    "fen": replay.fen(),
+                    "uci": uci,
+                    "paths": paths,
+                    "mover": mover.symbol().lower(),
+                    "taken": victim.symbol().lower() if victim else "",
+                    "en_passant": ep,
+                    "check_type": check_type(replay, m),
+                }
             )
     return san, frames, captured
 
@@ -335,13 +342,24 @@ def position_info(moves):
     )
 
 
+def display_player(room, side):
+    name = room.white_name if side == "white" else room.black_name
+    return name.replace("NEX Auto · ", "Chess Auto · ") if room.mode == "demo" else name
+
+
+def bot_opening(room):
+    """The bot plays first only when the human chose Black."""
+    b = chess.Board()
+    reply = engine_reply(room, b)
+    if reply not in b.legal_moves:
+        raise chess.engine.EngineError("Invalid engine move")
+    finish_move(room, b, reply, timezone.now())
+    room.save(update_fields=["moves", "started", "white_ms", "black_ms"])
+
+
 @lru_cache(maxsize=128)
 def bot_goal(moves):
-    return (
-        bot_strategy.last_move_goal(cached_board(moves))
-        if moves and len(moves) % 2 == 0
-        else ""
-    )
+    return bot_strategy.last_move_goal(cached_board(moves))
 
 
 def payload(r, uid):
@@ -365,12 +383,12 @@ def payload(r, uid):
         "fen": fen,
         "turn": "white" if b.turn else "black",
         "color": color,
-        "white": r.white_name,
-        "black": r.black_name,
+        "white": display_player(r, "white"),
+        "black": display_player(r, "black"),
         "waiting": not bool(r.black),
         "mode": r.mode,
         "level": r.level,
-        "bot_goal": bot_goal(moves) if r.mode == "bot" else "",
+        "bot_goal": bot_goal(moves) if r.mode == "bot" and moves and can_move else "",
         "legal": all_legal if can_move else [],
         "captures": all_captures if can_move else [],
         "frames": frames,
@@ -381,10 +399,16 @@ def payload(r, uid):
         "last": r.moves[-1] if r.moves else "",
         "check": check,
         "result": r.result,
-        "coach_allowed":r.coach_allowed,
-        "assisted":r.assisted,
-        "grandmaster":r.grandmaster,
-        "coach_invite":r.mode=="friend" and not r.grandmaster and not r.rated and bool(r.black) and "tg:8261666607" in (r.white,r.black) and uid!="tg:8261666607" and uid in (r.white,r.black),
+        "coach_allowed": r.coach_allowed,
+        "assisted": r.assisted,
+        "grandmaster": r.grandmaster,
+        "coach_invite": r.mode == "friend"
+        and not r.grandmaster
+        and not r.rated
+        and bool(r.black)
+        and "tg:8261666607" in (r.white, r.black)
+        and uid != "tg:8261666607"
+        and uid in (r.white, r.black),
         "watch_allowed": r.watch_white if uid == r.white else r.watch_black,
         "watch_public": r.watch_white and r.watch_black and not r.rated,
         "white_ms": w,
@@ -411,8 +435,11 @@ def new(request):
     mode = data.get("mode")
     if mode not in ("friend", "local", "bot", "match"):
         return err("Неизвестный режим")
-    if data.get("grandmaster",False) is not False:
-        return err("Grandmaster mode retired",403)
+    if data.get("grandmaster", False) is not False:
+        return err("Grandmaster mode retired", 403)
+    color = data.get("color", "white")
+    if color not in ("white", "black", "random"):
+        return err("Неверные настройки")
     seconds = data.get("seconds", 300)
     level = data.get("level", 3)
     increment = data.get("increment", 0)
@@ -502,6 +529,10 @@ def new(request):
             if r:
                 r.black = uid
                 r.black_name = name
+                # Existing API clients keep the original first-come assignment.
+                if color == "random" and secrets.randbelow(2):
+                    r.white, r.black = r.black, r.white
+                    r.white_name, r.black_name = r.black_name, r.white_name
                 r.started = r.began_at = timezone.now()
                 r.save()
                 notify(r.pk)
@@ -536,6 +567,17 @@ def new(request):
             began_at=timezone.now() if mode in ("local", "bot") else None,
             started=timezone.now() if mode in ("local", "bot") else None,
         )
+        if mode == "bot" and (
+            color == "black" or (color == "random" and secrets.randbelow(2))
+        ):
+            r.white, r.black = r.black, r.white
+            r.white_name, r.black_name = r.black_name, r.white_name
+            r.save(update_fields=["white", "black", "white_name", "black_name"])
+            try:
+                bot_opening(r)
+            except (OSError, chess.engine.EngineError, TimeoutError):
+                transaction.set_rollback(True)
+                return err("Stockfish недоступен", 503)
         return JsonResponse(payload(r, uid))
 
 
@@ -544,7 +586,7 @@ def join(request):
     uid = player(request)
     if not uid:
         return err("Сначала войдите", 401)
-    data=body(request)
+    data = body(request)
     try:
         code = uuid.UUID(str(data.get("id", "")))
     except ValueError:
@@ -555,11 +597,14 @@ def join(request):
             return err("Комната не найдена", 404)
         if uid in (r.white, r.black):
             return JsonResponse(payload(r, uid))
-        if not switch_enabled("friend-joins"):return err("New friend joins disabled",503)
-        if blocked(r.white):return err("Account restricted",403)
+        if not switch_enabled("friend-joins"):
+            return err("New friend joins disabled", 503)
+        if blocked(r.white):
+            return err("Account restricted", 403)
         if r.black or r.result or r.rated:
             return err("Комната уже занята или рейтинговая", 409)
-        if r.grandmaster:return err("Grandmaster mode retired",409)
+        if r.grandmaster:
+            return err("Grandmaster mode retired", 409)
         r.black = uid
         r.black_name = request.session["name"]
         r.started = r.began_at = timezone.now()
@@ -680,20 +725,32 @@ def history(request):
     uid = player(request)
     if not uid:
         return err("Сначала войдите", 401)
-    from .premium import active
-    items = Room.objects.filter(Q(white=uid) | Q(black=uid)).order_by("-created")[:200 if active(uid) else 50]
+    items = (
+        Room.objects.filter(Q(white=uid) | Q(black=uid))
+        .only(
+            "id",
+            "white_name",
+            "black_name",
+            "mode",
+            "result",
+            "moves",
+            "assisted",
+            "grandmaster",
+        )
+        .order_by("-created")[:200]
+    )
     return JsonResponse(
         {
             "games": [
                 {
                     "id": str(r.id),
-                    "white": r.white_name,
-                    "black": r.black_name,
+                    "white": display_player(r, "white"),
+                    "black": display_player(r, "black"),
                     "mode": r.mode,
                     "result": r.result,
                     "plies": len(r.moves),
-                    "assisted":r.assisted,
-                    "grandmaster":r.grandmaster,
+                    "assisted": r.assisted,
+                    "grandmaster": r.grandmaster,
                 }
                 for r in items
             ]
@@ -732,3 +789,17 @@ def claim_draw(request, code):
         r.save()
         notify(r.pk)
         return JsonResponse(payload(r, uid))
+
+
+def worker(request):
+    from pathlib import Path
+    from django.http import HttpResponse
+
+    source = Path(__file__).with_name("worker.js").read_bytes()
+    response = HttpResponse(source, content_type="text/javascript")
+    response["Cache-Control"] = "no-cache"
+    return response
+
+
+def offline(request):
+    return render(request, "index.html", {"offline": True})

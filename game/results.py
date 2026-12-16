@@ -23,9 +23,7 @@ def timeout(room, board, result):
 
 
 def facts(room, category, board):
-    players = (
-        [room.white] if room.mode in ("local", "bot") else [room.white, room.black]
-    )
+    players = [room.white] if room.mode == "local" else [room.white, room.black]
     if room.mode == "demo":
         players = []
     current = Rating.objects.filter(

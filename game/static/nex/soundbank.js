@@ -1,4 +1,4 @@
-// Public cue numbers match the NEX sound list. Order is stable across locales.
+// Stable numeric cue IDs across all languages.
 const NEX_BANK = (() => {
   const lang = { ru: 0, en: 1, uz: 2 }[locale] ?? 0;
   const label = (row) => row.split("|")[lang];
@@ -96,12 +96,12 @@ const NEX_BANK = (() => {
 Рейтинг вырос|Rating increased|Reyting oshdi
 Рейтинг снизился|Rating decreased|Reyting pasaydi
 Новая лига|League promotion|Yangi liga
-Активация Premium|Premium activated|Premium faollashdi
+Задача дня решена|Daily puzzle solved|Kun masalasi yechildi
 Задача решена|Puzzle solved|Masala yechildi
 Неверное решение|Incorrect solution|Noto‘g‘ri yechim
 Новый рекорд|New record|Yangi rekord
 Серия побед|Winning streak|G‘alabalar seriyasi
-Увертюра NEX|NEX Overture|NEX uvertyurasi
+Увертюра Chess|Chess overture|Chess uvertyurasi
 Главное меню|Main menu|Bosh menyu
 Партия|In play|O‘yin davomida
 Эндшпиль|Endgame|Endshpil
@@ -142,7 +142,7 @@ const NEX_BANK = (() => {
       section: sections[id] && label(sections[id]),
       group,
       priority,
-      url: "/static/nex/audio/" + String(id).padStart(3, "0") + ".mp3?v=2",
+      url: "/static/nex/audio/" + String(id).padStart(3, "0") + ".mp3?v=3",
     };
   });
   return { label, cues };
