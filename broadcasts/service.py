@@ -72,7 +72,32 @@ def enroll_registered_players():
     Subscriber.objects.bulk_create(batch, ignore_conflicts=True)
 
 
+def tracked(c):
+    return Delivery.objects.filter(campaign=c, status="sent", message_id__isnull=False)
+
+
 def preview(campaign):
+    if campaign.kind != "publish":
+        target = campaign.target
+        count = tracked(target).count()
+        label = "Удалить" if campaign.kind == "delete" else "Изменить"
+        keyboard = {"inline_keyboard": [[
+            {"text": label + " у всех", "callback_data": "bc:yes:" + campaign.id.hex},
+            {"text": "Отмена", "callback_data": "bc:no:" + campaign.id.hex},
+        ]]}
+        send(campaign.owner, label + " рассылку " + str(target.id) + "?\nИзвестных сообщений: " + str(count) +
+             "\nИзменение начнётся только после подтверждения.")
+        if campaign.kind == "delete":
+            send(campaign.owner, "Удалить пост. Исходный заголовок: " + title(target), reply_markup=keyboard)
+        else:
+            data = dict(target.payload)
+            if data["method"] == "sendMessage":
+                data.pop("entities", None)
+            else:
+                data.pop("caption_entities", None)
+            data.update(campaign.payload)
+            publish_to(campaign.owner, data, keyboard)
+        return
     enroll_registered_players()
     keyboard = {"inline_keyboard": [[
         {"text": "✅ Опубликовать всем", "callback_data": "bc:yes:" + campaign.id.hex},
@@ -84,10 +109,18 @@ def preview(campaign):
     publish_to(campaign.owner, campaign.payload, keyboard)
 
 
+def title(c):
+    return (c.payload.get("text") or c.payload.get("caption") or "[Медиа]")[:80].replace("\n", " ")
+
+
 def stats(c):
     counts = dict(c.delivery_set.values("status").annotate(n=Count("id")).values_list("status", "n"))
-    return ("Рассылка " + c.id.hex[:8] + "\nСтатус: " + c.status +
-            "\nДоставлено: " + str(counts.get("sent", 0)) +
+    action = {"edit": "Изменено", "delete": "Удалено"}.get(c.kind, "Доставлено")
+    target = "\nИсходная рассылка: " + str(c.target_id) if c.target_id else ""
+    return ("Рассылка " + str(c.id) + target + "\nСтатус: " + c.status +
+            "\n" + action + ": " + str(counts.get("sent", 0)) +
+            ("\nУдалено ранее: " + str(counts.get("deleted", 0)) if c.kind == "publish" else "") +
+            ("\nЕсть ID: " + str(tracked(c).count()) if c.kind == "publish" else "") +
             "\nВ очереди: " + str(counts.get("pending", 0) + counts.get("sending", 0)) +
             "\nПропущено: " + str(counts.get("skipped", 0)) +
             "\nОшибки: " + str(counts.get("failed", 0)) +
@@ -129,6 +162,46 @@ def message(uid, msg, update_id):
                 send(uid, "Отправь текст, одну фотографию или одно видео с подписью. /cancelbroadcast — отмена.")
             else:
                 send(uid, stats(c))
+        elif cmd == "/broadcastlist":
+            campaigns = Campaign.objects.filter(owner=uid, kind="publish").order_by("-created")[:10]
+            lines = [f"{c.id} · {c.status} · {title(c)} · ID сообщений: {tracked(c).count()}" for c in campaigns]
+            send(uid, "\n\n".join(lines) if lines else "Рассылок пока нет.")
+        elif cmd in ("/broadcastedit", "/broadcastdelete"):
+            kind = "edit" if cmd == "/broadcastedit" else "delete"
+            key = str(uid) + ":" + str(msg.get("message_id", update_id))
+            failure = ""
+            with transaction.atomic():
+                WorkerState.objects.get_or_create(pk=1)
+                WorkerState.objects.select_for_update().get(pk=1)
+                c = Campaign.objects.filter(owner=uid, source_key=key).first()
+                if not c:
+                    qs = Campaign.objects.filter(owner=uid, kind="publish").order_by("-created")
+                    if len(parts) > 1:
+                        try:
+                            qs = qs.filter(pk=uuid.UUID(parts[1]))
+                        except ValueError:
+                            qs = qs.none()
+                    target = qs.first()
+                    if not target:
+                        failure = "Рассылка не найдена. /broadcastlist — список."
+                    elif target.status not in ("done", "cancelled") or target.delivery_set.filter(status__in=["pending", "sending"]).exists():
+                        failure = "Дождись завершения исходной рассылки."
+                    elif target.revisions.filter(status="queued").exists():
+                        failure = "Дождись завершения предыдущего изменения."
+                    elif not tracked(target).exists():
+                        failure = "Нет сохранённых ID сообщений для этой рассылки. Старые посты удалить или изменить нельзя."
+                    else:
+                        Campaign.objects.filter(owner=uid, status__in=["awaiting", "preview"]).update(status="cancelled")
+                        c = Campaign.objects.create(owner=uid, source_key=key, kind=kind,
+                            target=target, status="awaiting" if kind == "edit" else "preview")
+            if failure:
+                send(uid, failure)
+            elif c.status == "preview":
+                preview(c)
+            elif c.status == "awaiting":
+                send(uid, "Отправь новый текст или подпись к медиа (до 1024 символов для подписи). Само фото или видео останется прежним. /cancelbroadcast — отмена.")
+            else:
+                send(uid, stats(c))
         elif cmd == "/broadcaststatus":
             qs = Campaign.objects.filter(owner=uid).order_by("-created")
             if len(parts) > 1:
@@ -145,7 +218,7 @@ def message(uid, msg, update_id):
                 Delivery.objects.filter(campaign__owner=uid, campaign__status="cancelled", status="pending").update(status="skipped")
             send(uid, "Черновики и оставшаяся очередь отменены. Уже отправленные сообщения остаются.")
         else:
-            send(uid, "/broadcast · /broadcaststatus · /cancelbroadcast")
+            send(uid, "/broadcast · /broadcastlist · /broadcaststatus · /broadcastedit · /broadcastdelete · /cancelbroadcast")
         return True
     if not cmd and is_owner(uid):
         key = str(uid) + ":" + str(msg.get("message_id", update_id))
@@ -157,14 +230,25 @@ def message(uid, msg, update_id):
                 c = Campaign.objects.filter(owner=uid, status="awaiting").order_by("-created").first()
                 if not c:
                     return False
-                data = payload(msg)
+                if c.kind == "edit":
+                    value = msg.get("text")
+                    data = None
+                    if isinstance(value, str) and value.strip():
+                        field = "text" if c.target.payload["method"] == "sendMessage" else "caption"
+                        limit = 4096 if field == "text" else 1024
+                        if len(value.encode("utf-16-le")) // 2 <= limit:
+                            data = {field: value}
+                            if isinstance(msg.get("entities"), list):
+                                data["entities" if field == "text" else "caption_entities"] = msg["entities"]
+                else:
+                    data = payload(msg)
                 if data:
                     c.payload = data
                     c.content_key = key
                     c.status = "preview"
                     c.save(update_fields=["payload", "content_key", "status"])
         if c.status == "awaiting":
-            send(uid, "Поддерживается текст, одно фото или одно видео. Альбом отправь отдельно.")
+            send(uid, "Отправь новый текст допустимой длины." if c.kind == "edit" else "Поддерживается текст, одно фото или одно видео. Альбом отправь отдельно.")
         elif c.status == "preview":
             preview(c)
         return True
@@ -183,8 +267,25 @@ def callback(uid, event):
         try:
             _, action, key = value.split(":")
             with transaction.atomic():
+                WorkerState.objects.get_or_create(pk=1)
+                WorkerState.objects.select_for_update().get(pk=1)
                 c = Campaign.objects.select_for_update().filter(id=uuid.UUID(hex=key), owner=uid).first()
-                if c and c.status == "preview" and action == "yes":
+                if c and c.status == "preview" and action == "yes" and c.kind != "publish":
+                    target = c.target
+                    if target.status not in ("done", "cancelled") or target.delivery_set.filter(status__in=["pending", "sending"]).exists() or target.revisions.filter(status="queued").exists():
+                        reply = "Дождись окончания предыдущей операции."
+                    else:
+                        batch = []
+                        for delivery in tracked(target).iterator(chunk_size=500):
+                            batch.append(Delivery(campaign=c, subscriber_id=delivery.subscriber_id, message_id=delivery.message_id))
+                            if len(batch) >= 500:
+                                Delivery.objects.bulk_create(batch)
+                                batch.clear()
+                        Delivery.objects.bulk_create(batch)
+                        c.status = "queued" if c.delivery_set.exists() else "done"
+                        c.save(update_fields=["status"])
+                        reply = "Операция поставлена в очередь."
+                elif c and c.status == "preview" and action == "yes":
                     enroll_registered_players()
                     audience = Subscriber.objects.filter(enabled=True).values_list("pk", flat=True)
                     batch = []
@@ -227,7 +328,7 @@ def step():
         if not row:
             Campaign.objects.filter(status="queued").exclude(delivery__status__in=["pending", "sending"]).update(status="done")
             return False
-        if not row.subscriber.enabled:
+        if row.campaign.kind == "publish" and not row.subscriber.enabled:
             Delivery.objects.filter(pk=row.pk).update(status="skipped", updated=now)
             return True
         if not Delivery.objects.filter(pk=row.pk, status="pending").update(status="sending", updated=now):
@@ -236,11 +337,30 @@ def step():
         guard.save(update_fields=["next_at"])
     status = "unknown"
     retry = 0
+    message_id = row.message_id
     try:
-        if not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists() or not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
+        c = row.campaign
+        if not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
+            status = "skipped"
+        elif c.kind == "publish":
+            if not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists():
+                status = "skipped"
+            else:
+                result = publish_to(row.subscriber_id, c.payload)
+                mid = result.get("message_id") if isinstance(result, dict) else None
+                if type(mid) is int and mid > 0:
+                    message_id = mid
+                status = "sent"
+        elif not message_id or not tracked(c.target).filter(subscriber_id=row.subscriber_id, message_id=message_id).exists():
             status = "skipped"
         else:
-            publish_to(row.subscriber_id, row.campaign.payload)
+            if c.kind == "delete":
+                gateway("deleteMessage", chat_id=row.subscriber_id, message_id=message_id)
+            elif c.kind == "edit":
+                method = "editMessageText" if "text" in c.payload else "editMessageCaption"
+                gateway(method, chat_id=row.subscriber_id, message_id=message_id, **c.payload)
+            else:
+                raise RuntimeError("Invalid broadcast action")
             status = "sent"
     except TelegramError as exc:
         if exc.status == 429:
@@ -254,7 +374,9 @@ def step():
         guard = WorkerState.objects.select_for_update().get(pk=1)
         if status == "pending" and not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
-        Delivery.objects.filter(pk=row.pk, status="sending").update(status=status, updated=timezone.now())
+        Delivery.objects.filter(pk=row.pk, status="sending").update(status=status, updated=timezone.now(), message_id=message_id)
+        if status == "sent" and row.campaign.kind == "delete":
+            Delivery.objects.filter(campaign_id=row.campaign.target_id, subscriber_id=row.subscriber_id, message_id=message_id, status="sent").update(status="deleted")
         if retry:
             guard.next_at = timezone.now() + timedelta(seconds=retry)
             guard.save(update_fields=["next_at"])

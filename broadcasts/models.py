@@ -17,6 +17,8 @@ class Campaign(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     source_key = models.CharField(max_length=80, unique=True)
     content_key = models.CharField(max_length=80, null=True, unique=True)
+    kind = models.CharField(max_length=12, default="publish")
+    target = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="revisions")
 
 
 class Delivery(models.Model):
@@ -24,6 +26,7 @@ class Delivery(models.Model):
     subscriber = models.ForeignKey(Subscriber, on_delete=models.CASCADE)
     status = models.CharField(max_length=16, default="pending")
     updated = models.DateTimeField(default=timezone.now)
+    message_id = models.BigIntegerField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["campaign", "subscriber"], name="broadcast_once")]
