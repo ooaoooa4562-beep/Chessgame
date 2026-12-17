@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 from game.admin_access import OWNER
+from game.models import Profile
 from .models import Subscriber, Campaign, Delivery, WorkerState
 
 OPT_OUT = {"inline_keyboard": [[{"text": "Отписаться / Unsubscribe", "callback_data": "bc:off"}]]}
@@ -54,7 +55,26 @@ def publish_to(chat, data, keyboard):
     return gateway(method, chat_id=chat, reply_markup=keyboard, **args)
 
 
+def enroll_registered_players():
+    """Include verified Mini App accounts, preserving existing opt-out rows."""
+    batch = []
+    players = Profile.objects.filter(player__startswith="tg:").values_list("player", flat=True)
+    for player in players.iterator(chunk_size=500):
+        raw = player[3:]
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 19:
+            continue
+        uid = int(raw)
+        if not 0 < uid < 2**63 or str(uid) != raw:
+            continue
+        batch.append(Subscriber(chat_id=uid))
+        if len(batch) >= 500:
+            Subscriber.objects.bulk_create(batch, ignore_conflicts=True)
+            batch.clear()
+    Subscriber.objects.bulk_create(batch, ignore_conflicts=True)
+
+
 def preview(campaign):
+    enroll_registered_players()
     keyboard = {"inline_keyboard": [[
         {"text": "✅ Опубликовать всем", "callback_data": "bc:yes:" + campaign.id.hex},
         {"text": "Отмена", "callback_data": "bc:no:" + campaign.id.hex},
@@ -166,6 +186,7 @@ def callback(uid, event):
             with transaction.atomic():
                 c = Campaign.objects.select_for_update().filter(id=uuid.UUID(hex=key), owner=uid).first()
                 if c and c.status == "preview" and action == "yes":
+                    enroll_registered_players()
                     audience = Subscriber.objects.filter(enabled=True).values_list("pk", flat=True)
                     batch = []
                     for chat in audience.iterator(chunk_size=500):
@@ -227,8 +248,8 @@ def step():
             status, retry = "pending", max(1, exc.retry_after or 30)
         elif exc.status in (400, 403):
             status = "failed"
-            if exc.status == 403:
-                Subscriber.objects.filter(pk=row.subscriber_id).update(enabled=False)
+            # Telegram may reject a Mini App account that has not started the
+            # bot yet. Preserve its explicit preference; a later post can reach it.
         # Network timeouts and 5xx are ambiguous: never risk a duplicate.
     with transaction.atomic():
         guard = WorkerState.objects.select_for_update().get(pk=1)

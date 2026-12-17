@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import TestCase, Client
 from django.utils import timezone
 from game.admin_access import OWNER
+from game.models import Profile
 from game.telegram_bot import process, TelegramError, webhook_secret
 from .models import Campaign, Subscriber, Delivery, WorkerState
 from .service import step
@@ -121,3 +122,23 @@ class BroadcastTests(TestCase):
             resp = Client().post("/telegram/nex-premium", data={"message": {"from":{"id":OWNER_ID},"chat":{"type":"private","id":OWNER_ID},"message_id":8,"text":"/broadcast Test"}}, content_type="application/json", HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN=webhook_secret())
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(Campaign.objects.get().status, "preview")
+
+    def test_all_registered_telegram_players_without_subscribe(self):
+        for player in ["tg:101", "tg:102", "tg:103", "guest:demo", "tg:bad", "tg:0", "tg:9223372036854775808"]:
+            Profile.objects.create(player=player, name="Player")
+        Subscriber.objects.create(chat_id=102, enabled=False)
+        c = self.draft()
+        self.assertEqual(set(Subscriber.objects.filter(enabled=True).values_list("pk", flat=True)), {101, 103})
+        Profile.objects.create(player="tg:104", name="New player")
+        self.confirm(c)
+        self.assertEqual(set(Delivery.objects.values_list("subscriber_id", flat=True)), {101, 103, 104})
+        self.assertFalse(Subscriber.objects.get(pk=102).enabled)
+
+    def test_unreachable_is_not_an_explicit_opt_out(self):
+        Profile.objects.create(player="tg:42", name="Player")
+        c = self.draft()
+        self.confirm(c)
+        self.mock.side_effect = TelegramError("HTTP 403", 403)
+        step()
+        self.assertEqual(Delivery.objects.get().status, "failed")
+        self.assertTrue(Subscriber.objects.get(pk=42).enabled)

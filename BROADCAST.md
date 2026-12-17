@@ -7,16 +7,19 @@ In the private bot chat, the verified creator can:
 * Use /broadcaststatus for the latest campaign, or /broadcaststatus UUID for an earlier campaign.
 * Use /cancelbroadcast to cancel drafts and pending deliveries. In-flight messages may finish.
 
-Audience: users who use /start after deployment or explicitly /subscribe.
-Existing users who only previously started the bot are not automatically enrolled because
-the former bot did not store a subscriber list. /unsubscribe or the button below each
-announcement disables future messages. /start does not override an opt-out.
+Audience: all registered Telegram Mini App players and users who use /start.
+No subscription command is required. Existing registered accounts are enrolled
+when preparing and confirming a campaign; guest IDs are excluded. Telegram can
+reject delivery to users who never started the bot or blocked it. Users who only
+started the old bot without creating an account cannot be recovered from the app
+database. /unsubscribe or the button below each announcement disables future
+messages. /start does not override an opt-out; /subscribe is optional to re-enable.
 
 The existing verified owner identity and authenticated Telegram webhook gate both
 drafts and confirmation. A confirmation atomically snapshots subscribers into
 a persistent queue with unique campaign/subscriber keys. The worker sends at most
 roughly 3 announcements per second and honors Telegram HTTP 429 retry_after
-globally. HTTP 403 disables the unreachable recipient; network failures and
+globally. HTTP 400/403 records failed delivery without changing explicit preferences; network failures and
 interrupted sends have unknown outcomes and are not automatically retried, to
 avoid duplicate posts. Stats report API delivery, not read receipts.
 The worker starts with the existing Docker web service after migrations; free-tier
