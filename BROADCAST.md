@@ -12,8 +12,8 @@ No subscription command is required. Existing registered accounts are enrolled
 when preparing and confirming a campaign; guest IDs are excluded. Telegram can
 reject delivery to users who never started the bot or blocked it. Users who only
 started the old bot without creating an account cannot be recovered from the app
-database. /unsubscribe or the button below each announcement disables future
-messages. /start does not override an opt-out; /subscribe is optional to re-enable.
+database. Announcements are sent without buttons. /unsubscribe disables future
+messages; old unsubscribe buttons still work. /start does not override an opt-out; /subscribe is optional to re-enable.
 
 The existing verified owner identity and authenticated Telegram webhook gate both
 drafts and confirmation. A confirmation atomically snapshots subscribers into

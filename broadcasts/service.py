@@ -8,9 +8,6 @@ from game.admin_access import OWNER
 from game.models import Profile
 from .models import Subscriber, Campaign, Delivery, WorkerState
 
-OPT_OUT = {"inline_keyboard": [[{"text": "Отписаться / Unsubscribe", "callback_data": "bc:off"}]]}
-
-
 def is_owner(uid):
     return "tg:" + str(uid) == OWNER
 
@@ -49,10 +46,12 @@ def payload(msg):
     return result
 
 
-def publish_to(chat, data, keyboard):
+def publish_to(chat, data, keyboard=None):
     args = dict(data)
     method = args.pop("method")
-    return gateway(method, chat_id=chat, reply_markup=keyboard, **args)
+    if keyboard is not None:
+        args["reply_markup"] = keyboard
+    return gateway(method, chat_id=chat, **args)
 
 
 def enroll_registered_players():
@@ -241,7 +240,7 @@ def step():
         if not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists() or not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
         else:
-            publish_to(row.subscriber_id, row.campaign.payload, OPT_OUT)
+            publish_to(row.subscriber_id, row.campaign.payload)
             status = "sent"
     except TelegramError as exc:
         if exc.status == 429:

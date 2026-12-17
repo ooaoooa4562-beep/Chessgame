@@ -51,7 +51,7 @@ class BroadcastTests(TestCase):
         self.assertEqual(Delivery.objects.count(), 1)
         self.mock.reset_mock()
         self.assertTrue(step())
-        self.mock.assert_called_once_with("sendMessage", chat_id=42, text="Update 3.1", reply_markup={"inline_keyboard": [[{"text": "Отписаться / Unsubscribe", "callback_data": "bc:off"}]]})
+        self.mock.assert_called_once_with("sendMessage", chat_id=42, text="Update 3.1")
         self.assertEqual(Delivery.objects.get().status, "sent")
         c.refresh_from_db()
         self.assertEqual(c.status, "done")
@@ -74,6 +74,7 @@ class BroadcastTests(TestCase):
         self.mock.reset_mock()
         step()
         self.assertEqual(self.mock.call_args.args[0], "sendVideo")
+        self.assertNotIn("reply_markup", self.mock.call_args.kwargs)
 
     def test_opt_out_before_delivery(self):
         msg(42, "/start")
