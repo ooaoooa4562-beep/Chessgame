@@ -1,0 +1,123 @@
+from datetime import timedelta
+from unittest.mock import patch
+from django.test import TestCase, Client
+from django.utils import timezone
+from game.admin_access import OWNER
+from game.telegram_bot import process, TelegramError, webhook_secret
+from .models import Campaign, Subscriber, Delivery, WorkerState
+from .service import step
+
+OWNER_ID = int(OWNER[3:])
+
+
+def msg(uid, text=None, number=1, **extra):
+    data = {"from": {"id": uid}, "chat": {"id": uid, "type": "private"}, "message_id": number, **extra}
+    if text is not None:
+        data["text"] = text
+    process({"update_id": number, "message": data})
+
+
+def click(uid, data):
+    process({"callback_query": {"id": "test", "from": {"id": uid}, "message": {"chat": {"id": uid, "type": "private"}}, "data": data}})
+
+
+class BroadcastTests(TestCase):
+    def setUp(self):
+        self.mock = patch("game.telegram_bot.bot").start()
+        self.addCleanup(patch.stopall)
+        self.mock.return_value = {"message_id": 99}
+
+    def draft(self, content="Update 3.1"):
+        msg(OWNER_ID, "/broadcast " + content)
+        return Campaign.objects.get()
+
+    def confirm(self, c, uid=OWNER_ID):
+        click(uid, "bc:yes:" + c.id.hex)
+
+    def due(self):
+        WorkerState.objects.filter(pk=1).update(next_at=timezone.now() - timedelta(seconds=1))
+
+    def test_owner_and_confirmation(self):
+        msg(42, "/broadcast illegal")
+        self.assertFalse(Campaign.objects.exists())
+        Subscriber.objects.create(chat_id=42)
+        c = self.draft()
+        self.assertFalse(step())
+        self.confirm(c, 42)
+        self.assertFalse(Delivery.objects.exists())
+        self.confirm(c)
+        self.confirm(c)
+        self.assertEqual(Delivery.objects.count(), 1)
+        self.mock.reset_mock()
+        self.assertTrue(step())
+        self.mock.assert_called_once_with("sendMessage", chat_id=42, text="Update 3.1", reply_markup={"inline_keyboard": [[{"text": "Отписаться / Unsubscribe", "callback_data": "bc:off"}]]})
+        self.assertEqual(Delivery.objects.get().status, "sent")
+        c.refresh_from_db()
+        self.assertEqual(c.status, "done")
+
+    def test_photo_video_formatting_and_cancel(self):
+        msg(OWNER_ID, "/broadcast")
+        msg(OWNER_ID, number=2, photo=[{"file_id": "small"}, {"file_id": "large"}], caption="Фото")
+        c = Campaign.objects.get()
+        self.assertEqual(c.payload["photo"], "large")
+        click(OWNER_ID, "bc:no:" + c.id.hex)
+        self.confirm(c)
+        self.assertFalse(Delivery.objects.exists())
+        msg(OWNER_ID, "/broadcast", number=3)
+        msg(OWNER_ID, number=4, video={"file_id": "video"}, caption="Video", caption_entities=[{"type":"bold","offset":0,"length":5}])
+        c = Campaign.objects.get(status="preview")
+        self.assertEqual(c.payload["method"], "sendVideo")
+        self.assertEqual(c.payload["caption_entities"][0]["type"], "bold")
+        Subscriber.objects.create(chat_id=23)
+        self.confirm(c)
+        self.mock.reset_mock()
+        step()
+        self.assertEqual(self.mock.call_args.args[0], "sendVideo")
+
+    def test_opt_out_before_delivery(self):
+        msg(42, "/start")
+        c = self.draft()
+        self.confirm(c)
+        click(42, "bc:off")
+        msg(42, "/start", number=4)
+        self.assertFalse(Subscriber.objects.get(pk=42).enabled)
+        self.mock.reset_mock()
+        step()
+        self.mock.assert_not_called()
+        self.assertEqual(Delivery.objects.get().status, "skipped")
+        msg(42, "/subscribe", number=5)
+        self.assertTrue(Subscriber.objects.get(pk=42).enabled)
+
+    def test_429_retry_and_unknown_no_retry(self):
+        Subscriber.objects.create(chat_id=42)
+        c = self.draft()
+        self.confirm(c)
+        self.mock.side_effect = TelegramError("HTTP 429", 429, 5)
+        step()
+        self.assertEqual(Delivery.objects.get().status, "pending")
+        self.assertGreater(WorkerState.objects.get(pk=1).next_at, timezone.now())
+        self.assertFalse(step())
+        self.due()
+        self.mock.side_effect = TelegramError("timeout")
+        step()
+        self.assertEqual(Delivery.objects.get().status, "unknown")
+        self.due()
+        self.assertFalse(step())
+
+    def test_duplicate_draft_message_and_group_rejected(self):
+        msg(OWNER_ID, "/broadcast")
+        msg(OWNER_ID, "Text", number=2)
+        msg(OWNER_ID, "/broadcast", number=3)
+        msg(OWNER_ID, "Text", number=2)
+        self.assertEqual(Campaign.objects.filter(status="awaiting").count(), 1)
+        process({"message": {"from": {"id": OWNER_ID}, "chat": {"id": -100, "type": "group"}, "text": "/broadcast bad"}})
+        self.assertEqual(Campaign.objects.count(), 2)
+
+    def test_webhook_rejects_unverified(self):
+        import os
+        with patch.dict(os.environ, {"BOT_TOKEN": "123:dummy"}):
+            resp = Client().post("/telegram/nex-premium", data={"message": {}}, content_type="application/json")
+            self.assertEqual(resp.status_code, 403)
+            resp = Client().post("/telegram/nex-premium", data={"message": {"from":{"id":OWNER_ID},"chat":{"type":"private","id":OWNER_ID},"message_id":8,"text":"/broadcast Test"}}, content_type="application/json", HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN=webhook_secret())
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(Campaign.objects.get().status, "preview")

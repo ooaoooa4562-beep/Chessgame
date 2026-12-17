@@ -1,0 +1,35 @@
+import uuid
+from django.db import models
+from django.utils import timezone
+
+
+class Subscriber(models.Model):
+    chat_id = models.BigIntegerField(primary_key=True)
+    enabled = models.BooleanField(default=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class Campaign(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.BigIntegerField()
+    status = models.CharField(max_length=16, default="awaiting", db_index=True)
+    payload = models.JSONField(default=dict)
+    created = models.DateTimeField(auto_now_add=True)
+    source_key = models.CharField(max_length=80, unique=True)
+    content_key = models.CharField(max_length=80, null=True, unique=True)
+
+
+class Delivery(models.Model):
+    campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE)
+    subscriber = models.ForeignKey(Subscriber, on_delete=models.CASCADE)
+    status = models.CharField(max_length=16, default="pending")
+    updated = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["campaign", "subscriber"], name="broadcast_once")]
+        indexes = [models.Index(fields=["status", "id"], name="broadcast_queue_idx")]
+
+
+class WorkerState(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    next_at = models.DateTimeField(default=timezone.now)

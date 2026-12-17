@@ -20,4 +20,5 @@ RUN set -eu; \
     chmod -R a+rX /app
 USER nex
 EXPOSE 10000
-CMD ["sh","-c","python manage.py migrate --noinput && python manage.py shell -c \"from game.telegram_bot import register; register()\" && exec daphne -b 0.0.0.0 -p ${PORT:-10000} config.asgi:application"]
+CMD ["sh","-c","python manage.py migrate --noinput && python manage.py shell -c \"from game.telegram_bot import register; register()\" && { python manage.py broadcast_worker & exec daphne -b 0.0.0.0 -p ${PORT:-10000} config.asgi:application; }"]
+

@@ -19,6 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from .models import PremiumOrder, AdminAudit
 from .admin_access import OWNER
+from broadcasts import service as broadcasts
 
 log = logging.getLogger(__name__)
 WEBHOOK_PATH = "/telegram/nex-premium"
@@ -31,7 +32,10 @@ def webhook_secret():
 
 
 class TelegramError(Exception):
-    pass
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
 
 
 def bot(method, **data):
@@ -63,7 +67,15 @@ def bot(method, **data):
         raise TelegramError(method + ": Telegram API error")
     except HTTPError as exc:
         # Never print arbitrary response text, exception URLs, or tokens.
-        raise TelegramError(method + ": HTTP " + str(exc.code)) from None
+        retry_after = None
+        if exc.code == 429:
+            try:
+                value = json.loads(exc.read(8192)).get("parameters", {}).get("retry_after")
+                if type(value) is int and value > 0:
+                    retry_after = value
+            except (ValueError, TypeError, AttributeError, OSError):
+                pass
+        raise TelegramError(method + ": HTTP " + str(exc.code), exc.code, retry_after) from None
     except (socket.timeout, TimeoutError):
         raise TelegramError(method + ": network timeout") from None
     except URLError as exc:
@@ -117,6 +129,8 @@ def register():
                 "command": "paysupport",
                 "description": "Поддержка по платежам",
             }
+            commands["subscribe"] = {"command": "subscribe", "description": "Включить новости Chess"}
+            commands["unsubscribe"] = {"command": "unsubscribe", "description": "Отключить новости Chess"}
             bot("setMyCommands", commands=list(commands.values())[:100])
             if identity.get("first_name") != "Chess":
                 bot("setMyName", name="Chess")
@@ -257,6 +271,9 @@ def process(update):
         msg = callback.get("message") or {}
         chat = msg.get("chat") or {}
         value = callback.get("data", "")
+        if uid and chat.get("type") == "private" and chat.get("id") == uid:
+            if broadcasts.callback(uid, callback):
+                return
         if (
             uid
             and chat.get("type") == "private"
@@ -286,6 +303,8 @@ def process(update):
         return
     if isinstance(msg.get("refunded_payment"), dict):
         record_refund(uid, msg["refunded_payment"])
+        return
+    if broadcasts.message(uid, msg, update.get("update_id")):
         return
     text = msg.get("text", "")
     if not isinstance(text, str):
@@ -378,3 +397,4 @@ def webhook(request):
         return JsonResponse({"ok": False}, status=400)
     except TelegramError:
         return JsonResponse({"ok": False}, status=503)
+
