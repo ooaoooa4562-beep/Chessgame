@@ -1,4 +1,12 @@
 **
+!broadcasts/
+!broadcasts/*.py
+!broadcasts/migrations/
+!broadcasts/migrations/*.py
+!broadcasts/management/
+!broadcasts/management/*.py
+!broadcasts/management/commands/
+!broadcasts/management/commands/*.py
 !config/
 !config/*.py
 !game/
