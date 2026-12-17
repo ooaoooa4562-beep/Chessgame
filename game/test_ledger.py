@@ -117,7 +117,7 @@ class LedgerTests(TestCase):
             for c in bot.call_args_list
             if c.args[0] == "setMyCommands"
         )
-        self.assertEqual([x["command"] for x in cmds], ["start", "paysupport"])
+        self.assertEqual([x["command"] for x in cmds], ["start", "paysupport", "subscribe", "unsubscribe"])
 
     @patch("game.telegram_bot.bot")
     def test_bot_languages_and_archived_commands(self, bot):
@@ -141,7 +141,7 @@ class LedgerTests(TestCase):
                     caption,
                 )
             bot.reset_mock()
-            for text in ["/buy", "/premium", "/subscribe", "/plans"]:
+            for text in ["/buy", "/premium", "/plans"]:
                 process({"message": dict(msg, text=text)})
             bot.assert_not_called()
 
