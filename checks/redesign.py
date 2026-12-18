@@ -50,12 +50,19 @@ def themes(s):
         p.click("#moreTime")
         p.fill("#customTime", "4")
         p.fill("#increment", "3")
+        label = "Grossmeyster" if lang == "uz" else "GrandMaster"
+        for menu in ("#level", "#autoLevel"):
+            assert p.locator(f'{menu} option[value="22"]').inner_text() == f"10 · {label}"
+        if lang == "ru":
+            p.select_option("#level", "22")
         p.select_option("#botColor", "black")
         p.click("[data-mode=bot]")
         p.wait_for_function("state?.mode==='bot' && !busy && state.moves.length===1")
         assert p.evaluate(
             "state.color==='black' && state.turn==='black' && state.seconds===240 && state.increment===3"
         )
+        if lang == "ru":
+            assert p.evaluate("state.level === 22 && !state.grandmaster")
         shot(p, "black-" + lang)
         if lang != "ru":
             leaks = p.evaluate(StringJS)

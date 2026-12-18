@@ -59,6 +59,7 @@ const LEX = {
   Кошмар: ["Nightmare", "Dahshat"],
   Непредсказуемый: ["Unpredictable", "Oldindan aytib bo‘lmas"],
   Невозможный: ["Impossible", "Imkonsiz"],
+  GrandMaster: ["GrandMaster", "Grossmeyster"],
   "Добавление секунд": ["Increment", "Qo‘shimcha soniya"],
   "Свой контроль, минуты": ["Custom time, minutes", "Maxsus vaqt, daqiqa"],
   "По выбору выше": ["Use the choice above", "Yuqoridagi tanlov"],
@@ -789,18 +790,6 @@ const RU = {
   rapid: "Рапид",
   classical: "Классика",
 };
-const levelsRU = [
-  "Новичок",
-  "Любитель",
-  "Средний",
-  "Опытный",
-  "Эксперт",
-  "Мастер",
-  "Кошмар",
-  "Непредсказуемый",
-  "Невозможный",
-];
-
 let locale = "ru";
 try {
   const stored = localStorage.getItem("nex-language");
@@ -993,8 +982,8 @@ function localizeStatic() {
       key = raw.trim();
     if (!key) continue;
     let result = tr(key);
-    const level = key.match(/^(\d) · (.+)$/);
-    if (level && levelsRU.includes(level[2])) result = level[1] + " · " + tr(level[2]);
+    const level = key.match(/^(\d+) · (.+)$/);
+    if (level && n.parentElement?.closest("#level, #autoLevel")) result = level[1] + " · " + tr(level[2]);
     if (result !== key) n.nodeValue = raw.replace(key, result);
   }
   for (const el of document.querySelectorAll("[placeholder],[aria-label]"))

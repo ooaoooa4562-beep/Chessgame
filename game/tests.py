@@ -107,15 +107,21 @@ class ChessTests(TestCase):
         r=self.post("new",{"mode":"local","seconds":0}).json()
         self.assertEqual(self.post("room/"+r["id"]+"/analysis/move",{"ply":1}).status_code,404)
 
-    def test_nine_bot_difficulties(self):
+    def test_bot_difficulties(self):
         from .views import BOT_LEVELS
-        self.assertEqual(len(BOT_LEVELS),9)
+        self.assertEqual(BOT_LEVELS[22], ("GrandMaster", 20, 5.0, None))
+        for path in ("/", "/offline/"):
+            page = self.client.get(path)
+            self.assertContains(page, '<option value="22">10 · GrandMaster</option>', count=2)
+            self.assertContains(page, '<option value="3" selected>', count=2)
         for level,(name,skill,budget,depth) in BOT_LEVELS.items():
             self.assertTrue(0<=skill<=20)
             self.assertGreater(budget,0)
             r=self.post("new",{"mode":"bot","seconds":0,"level":level})
             self.assertEqual(r.status_code,200)
             self.assertIn(name,r.json()["black"])
+            self.assertFalse(r.json()["grandmaster"])
+            self.assertEqual(Room.objects.get(pk=r.json()["id"]).level, level)
         self.assertEqual(self.post("new",{"mode":"bot","seconds":0,"level":99}).status_code,400)
 
     def test_challenge_duplicate_and_three_errors(self):

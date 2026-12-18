@@ -26,6 +26,7 @@ BOT_LEVELS = {
     19: ("Кошмар", 19, 1.1, 18),
     20: ("Непредсказуемый", 20, 1.8, 22),
     21: ("Невозможный", 20, 3.0, None),
+    22: ("GrandMaster", 20, 5.0, None),
 }
 
 _bot_lock = threading.RLock()
@@ -105,6 +106,7 @@ def home(request):
         "index.html",
         {
             "csrf": get_token(request),
+            "bot_levels": BOT_LEVELS,
             "bot_username": os.getenv("BOT_USERNAME", "").lstrip("@"),
         },
     )
@@ -802,4 +804,4 @@ def worker(request):
 
 
 def offline(request):
-    return render(request, "index.html", {"offline": True})
+    return render(request, "index.html", {"offline": True, "bot_levels": BOT_LEVELS})
