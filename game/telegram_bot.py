@@ -32,10 +32,11 @@ def webhook_secret():
 
 
 class TelegramError(Exception):
-    def __init__(self, message, status=None, retry_after=None):
+    def __init__(self, message, status=None, retry_after=None, reason=""):
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+        self.reason = reason
 
 
 def bot(method, **data):
@@ -68,14 +69,24 @@ def bot(method, **data):
     except HTTPError as exc:
         # Never print arbitrary response text, exception URLs, or tokens.
         retry_after = None
-        if exc.code == 429:
-            try:
-                value = json.loads(exc.read(8192)).get("parameters", {}).get("retry_after")
+        reason = ""
+        try:
+            error = json.loads(exc.read(8192))
+            if exc.code == 429:
+                value = error.get("parameters", {}).get("retry_after")
                 if type(value) is int and value > 0:
                     retry_after = value
-            except (ValueError, TypeError, AttributeError, OSError):
-                pass
-        raise TelegramError(method + ": HTTP " + str(exc.code), exc.code, retry_after) from None
+            description = str(error.get("description", "")).lower()
+            for phrase, label in (("bot was blocked", "blocked"),
+                                  ("chat not found", "no_chat"),
+                                  ("can't initiate conversation", "no_chat"),
+                                  ("user is deactivated", "inactive")):
+                if phrase in description:
+                    reason = label
+                    break
+        except (ValueError, TypeError, AttributeError, OSError):
+            pass
+        raise TelegramError(method + ": HTTP " + str(exc.code), exc.code, retry_after, reason) from None
     except (socket.timeout, TimeoutError):
         raise TelegramError(method + ": network timeout") from None
     except URLError as exc:

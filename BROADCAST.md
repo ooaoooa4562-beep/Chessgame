@@ -3,7 +3,7 @@
 In the private bot chat, the verified creator can:
 
 * Send /broadcast, then a text message, one photo or one video with a caption. Telegram's text/caption formatting is preserved when entered as a separate message.
-* Review the preview and tap "Опубликовать всем". /broadcast text also works for plain text.
+* Review the preview, then send the displayed /confirm_<code> or /cancel_<code> command. The code is bound to that draft. /broadcast text also works for plain text.
 * Use /broadcaststatus for the latest campaign, or /broadcaststatus UUID for an earlier campaign.
 * Use /cancelbroadcast to cancel drafts and pending deliveries. In-flight messages may finish.
 
@@ -12,7 +12,12 @@ No subscription command is required. Existing registered accounts are enrolled
 when preparing and confirming a campaign; guest IDs are excluded. Telegram can
 reject delivery to users who never started the bot or blocked it. Users who only
 started the old bot without creating an account cannot be recovered from the app
-database. Announcements are sent without buttons. /unsubscribe disables future
+database. Announcements, previews and owner reports have no inline buttons.
+The creator always receives one copy of a personally confirmed post, even
+when their own news preference is off. Other recipients can opt out before
+delivery. After the queue finishes, the bot sends one private summary to the
+owner. It groups delivery errors by a safe category when available. Ambiguous
+failures are not retried and /broadcaststatus remains available manually. /unsubscribe disables future
 messages; old unsubscribe buttons still work. /start does not override an opt-out; /subscribe is optional to re-enable.
 
 The existing verified owner identity and authenticated Telegram webhook gate both

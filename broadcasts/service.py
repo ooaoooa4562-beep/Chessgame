@@ -46,11 +46,10 @@ def payload(msg):
     return result
 
 
-def publish_to(chat, data, keyboard=None):
+def publish_to(chat, data):
     args = dict(data)
     method = args.pop("method")
-    if keyboard is not None:
-        args["reply_markup"] = keyboard
+    args.pop("reply_markup", None)
     return gateway(method, chat_id=chat, **args)
 
 
@@ -77,36 +76,29 @@ def tracked(c):
 
 
 def preview(campaign):
-    if campaign.kind != "publish":
+    owner = campaign.owner
+    if campaign.kind == "publish":
+        enroll_registered_players()
+        audience = Subscriber.objects.filter(enabled=True).exclude(pk=owner).count() + 1
+        disabled = Subscriber.objects.filter(enabled=False).exclude(pk=owner).count()
+        publish_to(owner, campaign.payload)
+        prompt = (f"Предпросмотр · получателей {audience}, включая тебя. "
+                  f"Отключили новости: {disabled}.\nОпубликовать")
+    else:
         target = campaign.target
         count = tracked(target).count()
-        label = "Удалить" if campaign.kind == "delete" else "Изменить"
-        keyboard = {"inline_keyboard": [[
-            {"text": label + " у всех", "callback_data": "bc:yes:" + campaign.id.hex},
-            {"text": "Отмена", "callback_data": "bc:no:" + campaign.id.hex},
-        ]]}
-        send(campaign.owner, label + " рассылку " + str(target.id) + "?\nИзвестных сообщений: " + str(count) +
-             "\nИзменение начнётся только после подтверждения.")
         if campaign.kind == "delete":
-            send(campaign.owner, "Удалить пост. Исходный заголовок: " + title(target), reply_markup=keyboard)
+            prompt = f"Удалить «{title(target)}» у {count} получателей?"
         else:
             data = dict(target.payload)
-            if data["method"] == "sendMessage":
-                data.pop("entities", None)
-            else:
-                data.pop("caption_entities", None)
+            data.pop("entities", None)
+            data.pop("caption_entities", None)
             data.update(campaign.payload)
-            publish_to(campaign.owner, data, keyboard)
-        return
-    enroll_registered_players()
-    keyboard = {"inline_keyboard": [[
-        {"text": "✅ Опубликовать всем", "callback_data": "bc:yes:" + campaign.id.hex},
-        {"text": "Отмена", "callback_data": "bc:no:" + campaign.id.hex},
-    ]]}
-    send(campaign.owner, "Предпросмотр · получателей сейчас: " +
-         str(Subscriber.objects.filter(enabled=True).count()) +
-         "\nРассылка начнётся только после подтверждения.")
-    publish_to(campaign.owner, campaign.payload, keyboard)
+            publish_to(owner, data)
+            prompt = f"Изменить пост у {count} получателей?"
+        prompt += f"\nИсходная рассылка {target.id}\nПодтвердить"
+    code = campaign.id.hex[:16]
+    send(owner, f"{prompt} → /confirm_{code}\nОтменить → /cancel_{code}")
 
 
 def title(c):
@@ -115,15 +107,21 @@ def title(c):
 
 def stats(c):
     counts = dict(c.delivery_set.values("status").annotate(n=Count("id")).values_list("status", "n"))
-    action = {"edit": "Изменено", "delete": "Удалено"}.get(c.kind, "Доставлено")
+    action = {"edit": "Изменено", "delete": "Удалено"}.get(c.kind, "Принято Telegram")
     target = "\nИсходная рассылка: " + str(c.target_id) if c.target_id else ""
+    labels = {"blocked": "Бот заблокирован", "no_chat": "Нет доступа к чату",
+              "inactive": "Аккаунт недоступен", "forbidden": "Нет разрешения",
+              "bad_request": "Запрос отклонён"}
+    reasons = c.delivery_set.filter(status="failed").values("failure").annotate(n=Count("id"))
+    detail = "".join(f"\n{labels.get(item['failure'], 'Причина не записана')}: {item['n']}"
+                     for item in reasons)
     return ("Рассылка " + str(c.id) + target + "\nСтатус: " + c.status +
             "\n" + action + ": " + str(counts.get("sent", 0)) +
             ("\nУдалено ранее: " + str(counts.get("deleted", 0)) if c.kind == "publish" else "") +
             ("\nЕсть ID: " + str(tracked(c).count()) if c.kind == "publish" else "") +
             "\nВ очереди: " + str(counts.get("pending", 0) + counts.get("sending", 0)) +
             "\nПропущено: " + str(counts.get("skipped", 0)) +
-            "\nОшибки: " + str(counts.get("failed", 0)) +
+            "\nОшибки: " + str(counts.get("failed", 0)) + detail +
             "\nНе подтверждено Telegram: " + str(counts.get("unknown", 0)))
 
 
@@ -131,6 +129,17 @@ def message(uid, msg, update_id):
     text = msg.get("text", "")
     parts = text.strip().split(maxsplit=1) if isinstance(text, str) else []
     cmd = parts[0].split("@")[0] if parts and parts[0].startswith("/") else ""
+    if cmd.startswith(("/confirm_", "/cancel_")):
+        if not is_owner(uid):
+            send(uid, "Команда доступна только владельцу.")
+            return True
+        action, code = cmd.split("_", 1)
+        draft = Campaign.objects.filter(owner=uid, status="preview").order_by("-created").first()
+        if not draft or draft.id.hex[:16] != code:
+            send(uid, "Подтверждение устарело или уже обработано. /broadcaststatus")
+        else:
+            send(uid, decide(uid, draft.id, "yes" if action == "/confirm" else "no"))
+        return True
     if cmd == "/start":
         _, created = Subscriber.objects.get_or_create(chat_id=uid)
         if created:
@@ -255,7 +264,53 @@ def message(uid, msg, update_id):
     return False
 
 
+def decide(uid, campaign_id, action):
+    if not is_owner(uid):
+        return "Недоступно."
+    with transaction.atomic():
+        WorkerState.objects.get_or_create(pk=1)
+        WorkerState.objects.select_for_update().get(pk=1)
+        c = Campaign.objects.select_for_update().filter(id=campaign_id, owner=uid).first()
+        if not c or c.status != "preview":
+            return "Подтверждение устарело или уже обработано."
+        if action == "no":
+            c.status = "cancelled"
+            c.save(update_fields=["status"])
+            return "Отменено."
+        if action != "yes":
+            return "Недоступно."
+        if c.kind == "publish":
+            enroll_registered_players()
+            # The creator explicitly requests a copy of each post they confirm.
+            Subscriber.objects.get_or_create(chat_id=uid)
+            recipients = Subscriber.objects.filter(enabled=True).exclude(pk=uid)
+            Delivery.objects.create(campaign=c, subscriber_id=uid)
+            rows = (Delivery(campaign=c, subscriber_id=chat)
+                    for chat in recipients.values_list("pk", flat=True).iterator(chunk_size=500))
+        else:
+            target = c.target
+            if (target.status not in ("done", "cancelled") or
+                    target.delivery_set.filter(status__in=["pending", "sending"]).exists() or
+                    target.revisions.filter(status="queued").exists()):
+                return "Дождись окончания предыдущей операции."
+            rows = (Delivery(campaign=c, subscriber_id=d.subscriber_id, message_id=d.message_id)
+                    for d in tracked(target).iterator(chunk_size=500))
+        batch = []
+        for row in rows:
+            batch.append(row)
+            if len(batch) >= 500:
+                Delivery.objects.bulk_create(batch)
+                batch.clear()
+        Delivery.objects.bulk_create(batch)
+        count = c.delivery_set.count()
+        c.status = "queued" if count else "done"
+        c.report_pending = True
+        c.save(update_fields=["status", "report_pending"])
+        return f"В очереди: {count}. По завершении придёт отчёт."
+
+
 def callback(uid, event):
+    # Compatibility for buttons on old messages only.
     value = event.get("data", "")
     if not isinstance(value, str) or not value.startswith("bc:"):
         return False
@@ -266,47 +321,43 @@ def callback(uid, event):
     elif is_owner(uid):
         try:
             _, action, key = value.split(":")
-            with transaction.atomic():
-                WorkerState.objects.get_or_create(pk=1)
-                WorkerState.objects.select_for_update().get(pk=1)
-                c = Campaign.objects.select_for_update().filter(id=uuid.UUID(hex=key), owner=uid).first()
-                if c and c.status == "preview" and action == "yes" and c.kind != "publish":
-                    target = c.target
-                    if target.status not in ("done", "cancelled") or target.delivery_set.filter(status__in=["pending", "sending"]).exists() or target.revisions.filter(status="queued").exists():
-                        reply = "Дождись окончания предыдущей операции."
-                    else:
-                        batch = []
-                        for delivery in tracked(target).iterator(chunk_size=500):
-                            batch.append(Delivery(campaign=c, subscriber_id=delivery.subscriber_id, message_id=delivery.message_id))
-                            if len(batch) >= 500:
-                                Delivery.objects.bulk_create(batch)
-                                batch.clear()
-                        Delivery.objects.bulk_create(batch)
-                        c.status = "queued" if c.delivery_set.exists() else "done"
-                        c.save(update_fields=["status"])
-                        reply = "Операция поставлена в очередь."
-                elif c and c.status == "preview" and action == "yes":
-                    enroll_registered_players()
-                    audience = Subscriber.objects.filter(enabled=True).values_list("pk", flat=True)
-                    batch = []
-                    for chat in audience.iterator(chunk_size=500):
-                        batch.append(Delivery(campaign=c, subscriber_id=chat))
-                        if len(batch) >= 500:
-                            Delivery.objects.bulk_create(batch)
-                            batch.clear()
-                    Delivery.objects.bulk_create(batch)
-                    c.status = "queued" if c.delivery_set.exists() else "done"
-                    c.save(update_fields=["status"])
-                    reply = "Рассылка поставлена в очередь."
-                elif c and c.status == "preview" and action == "no":
-                    c.status = "cancelled"
-                    c.save(update_fields=["status"])
-                    reply = "Отменено."
-                elif c:
-                    reply = "Уже обработано: " + c.status
-        except (ValueError, TypeError):
+            campaign_id = uuid.UUID(hex=key)
+        except ValueError:
             pass
+        else:
+            reply = decide(uid, campaign_id, action)
     gateway("answerCallbackQuery", callback_query_id=event["id"], text=reply)
+    return True
+
+
+def send_report():
+    """Claim one completed report. Never replay a publication to deliver a report."""
+    from game.telegram_bot import TelegramError
+
+    with transaction.atomic():
+        guard = WorkerState.objects.select_for_update().get(pk=1)
+        if guard.next_at > timezone.now() or Delivery.objects.filter(status="sending").exists():
+            return False
+        c = Campaign.objects.select_for_update().filter(
+            report_pending=True, status="done", owner=int(OWNER[3:])
+        ).order_by("created").first()
+        if not c:
+            return False
+        body = stats(c)
+        c.report_pending = False
+        c.save(update_fields=["report_pending"])
+        guard.next_at = timezone.now() + timedelta(seconds=1)
+        guard.save(update_fields=["next_at"])
+    try:
+        send(c.owner, body)
+    except TelegramError as exc:
+        if exc.status == 429:
+            with transaction.atomic():
+                guard = WorkerState.objects.select_for_update().get(pk=1)
+                guard.next_at = max(guard.next_at, timezone.now() + timedelta(seconds=exc.retry_after or 30))
+                guard.save(update_fields=["next_at"])
+                Campaign.objects.filter(pk=c.pk).update(report_pending=True)
+        # Uncertain delivery is not retried. /broadcaststatus remains available.
     return True
 
 
@@ -328,14 +379,15 @@ def step():
         if not row:
             Campaign.objects.filter(status="queued").exclude(delivery__status__in=["pending", "sending"]).update(status="done")
             return False
-        if row.campaign.kind == "publish" and not row.subscriber.enabled:
+        if row.campaign.kind == "publish" and row.subscriber_id != row.campaign.owner and not row.subscriber.enabled:
             Delivery.objects.filter(pk=row.pk).update(status="skipped", updated=now)
             return True
         if not Delivery.objects.filter(pk=row.pk, status="pending").update(status="sending", updated=now):
             return False
-        guard.next_at = now + timedelta(seconds=0.3)
+        guard.next_at = now + timedelta(seconds=1 if row.subscriber_id == row.campaign.owner else 0.3)
         guard.save(update_fields=["next_at"])
     status = "unknown"
+    failure = ""
     retry = 0
     message_id = row.message_id
     try:
@@ -343,7 +395,7 @@ def step():
         if not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
         elif c.kind == "publish":
-            if not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists():
+            if row.subscriber_id != c.owner and not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists():
                 status = "skipped"
             else:
                 result = publish_to(row.subscriber_id, c.payload)
@@ -367,6 +419,7 @@ def step():
             status, retry = "pending", max(1, exc.retry_after or 30)
         elif exc.status in (400, 403):
             status = "failed"
+            failure = exc.reason or ("forbidden" if exc.status == 403 else "bad_request")
             # Telegram may reject a Mini App account that has not started the
             # bot yet. Preserve its explicit preference; a later post can reach it.
         # Network timeouts and 5xx are ambiguous: never risk a duplicate.
@@ -374,7 +427,7 @@ def step():
         guard = WorkerState.objects.select_for_update().get(pk=1)
         if status == "pending" and not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
-        Delivery.objects.filter(pk=row.pk, status="sending").update(status=status, updated=timezone.now(), message_id=message_id)
+        Delivery.objects.filter(pk=row.pk, status="sending").update(status=status, updated=timezone.now(), message_id=message_id, failure=failure)
         if status == "sent" and row.campaign.kind == "delete":
             Delivery.objects.filter(campaign_id=row.campaign.target_id, subscriber_id=row.subscriber_id, message_id=message_id, status="sent").update(status="deleted")
         if retry:
