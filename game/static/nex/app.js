@@ -707,7 +707,7 @@ function render() {
           : (state.turn === "white" ? tr("Ход белых") : tr("Ход чёрных")) +
             (state.check ? tr(" · Шах") : "") +
             (state.mode !== "local" && state.color === state.turn ? tr(" · Твой ход") : "");
-  $("gameType").textContent = state.device ? tr("На устройстве") : tr(modeText[state.mode] || "Chess");
+  $("gameType").textContent = state.unreal ? "Unreal" : state.device ? tr("На устройстве") : tr(modeText[state.mode] || "Chess");
   $("invitePanel").hidden = !state.waiting || state.mode !== "friend";
   $("roomCode").value = state.id;
   $("resign").hidden = !!state.result;
@@ -773,7 +773,7 @@ async function action(fn) {
   busy = true;
   generation++;
   error("");
-  document.querySelectorAll("[data-mode],#join").forEach((b) => (b.disabled = true));
+  document.querySelectorAll("[data-mode],#join,#unrealStart").forEach((b) => (b.disabled = true));
   try {
     await fn();
   } catch (e) {
@@ -782,7 +782,7 @@ async function action(fn) {
     busy = false;
     generation++;
     document
-      .querySelectorAll("[data-mode],#join")
+      .querySelectorAll("[data-mode],#join,#unrealStart")
       .forEach((b) => (b.disabled = offlineShell && b.dataset.mode !== "local"));
     if (state && tab === "game") render();
     tryPremove();
@@ -818,21 +818,21 @@ function play(move) {
     }
   });
 }
-function start(mode, opening = "") {
+function start(mode, opening = "", unreal = false) {
   action(async () => {
     const custom = $("customTime"),
       seconds = custom.value ? Math.round(Number(custom.value) * 60) : Number($("time").value);
     if (custom.value && (!custom.checkValidity() || !Number.isFinite(seconds)))
       throw Error(tr("Укажи время от 1 до 180 минут."));
-    if (seconds && (!$("increment").checkValidity() || !$("increment").value))
+    if (!unreal && seconds && (!$("increment").checkValidity() || !$("increment").value))
       throw Error(tr("Добавление от 0 до 60 секунд"));
     accept(
       await api("new", {
         mode,
-        seconds,
-        increment: seconds ? Number($("increment").value) : 0,
+        seconds: unreal ? seconds || 300 : seconds,
+        increment: unreal ? 1 : seconds ? Number($("increment").value) : 0,
         rated: mode === "match" && $("rated").checked,
-        ...(mode === "bot" ? { difficulty: Number($("level").value) } : {}),
+        ...(mode === "bot" ? { difficulty: unreal ? 200 : Number($("level").value) } : {}),
         color: mode === "bot" && !opening ? $("botColor").value : "white",
       })
     );
@@ -2748,7 +2748,7 @@ document.addEventListener("visibilitychange", () => {
 
 initStudio();
 const startingFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
-document.querySelectorAll("[data-mode],#join").forEach((b) => (b.disabled = true));
+document.querySelectorAll("[data-mode],#join,#unrealStart").forEach((b) => (b.disabled = true));
 // Avoid an empty board during cold starts. Fast sessions draw just once.
 setTimeout(() => {
   if (!authReady && tab === "home" && !$("homeBoard").childElementCount) {
@@ -2772,7 +2772,7 @@ function localHome() {
     button.hidden = button.dataset.mode !== "local";
     button.disabled = button.hidden;
   }
-  document.querySelector(".engine-config").hidden = true;
+  document.querySelector('[data-picker="level"]').hidden = true;
   document.querySelector(".device-choice").hidden = true;
   $("ratingOption").hidden = true;
   syncTime();
@@ -2802,7 +2802,7 @@ function localHome() {
     updatePrefs();
     syncTime();
     $("rated").disabled = !j.telegram;
-    document.querySelectorAll("[data-mode],#join").forEach((el) => (el.disabled = false));
+    document.querySelectorAll("[data-mode],#join,#unrealStart").forEach((el) => (el.disabled = false));
     ownerReady = !!j.admin;
     $("adminOpen").hidden = !j.admin;
     const code = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get("room");

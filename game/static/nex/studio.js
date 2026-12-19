@@ -116,6 +116,7 @@ function applyTheme() {
 }
 function syncTime() {
   const secs = $("customTime").value ? Number($("customTime").value) * 60 : Number($("time").value);
+  $("unrealClock").textContent = (secs || 300) / 60 + "+1";
   const inc = secs ? Number($("increment").value) : 0;
   $("increment").disabled = !secs;
   const estimate = secs + inc * 40;
@@ -161,15 +162,25 @@ function initDifficulty(box) {
     if (demo) cap = Math.min(cap, 0.65);
     const limit = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(cap);
     summary.textContent = (demo ? tr("Режим автоигры") + " · " : "") + tr("До") + " " + limit + " " + tr("с на ход");
-    if (!demo) $("botSubtitle").textContent = "Stockfish · " + n;
+    if (!demo) {
+      $("botSubtitle").textContent = "Stockfish · " + n;
+      $("unrealStart").hidden = n !== 101;
+    }
     savePref(storageKey, String(n));
   }
   slider.oninput = () => update(slider.valueAsNumber);
   select.onchange = () => update(Number(select.value));
-  bonus.onclick = () => update(select.value === "101" ? 100 : 101);
+  bonus.onclick = () => {
+    update(select.value === "101" ? 100 : 101);
+    if (id === "level" && select.value === "101")
+      $("unrealStart").scrollIntoView({ block: "nearest", behavior: "instant" });
+  };
   update(Number(pref(storageKey, "10")));
 }
 function initStudio() {
+  const challenge = $("unrealStart");
+  challenge.querySelector(".unreal-icon").append(symbol("chess", 29));
+  challenge.onclick = () => start("bot", "", true);
   document.querySelectorAll("[data-picker]").forEach(initDifficulty);
   syncTime();
   const advanced = document.querySelector(".advanced");

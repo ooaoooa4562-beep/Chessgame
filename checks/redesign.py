@@ -84,6 +84,38 @@ def themes(s):
 StringJS = r"""document.body.innerText.split('\n').filter(x=>x.trim()!=='Русский' && /[а-яё]/i.test(x))"""
 
 
+def unreal(s):
+    p = s.page(width=360, height=740, touch=True)
+    assert not p.is_visible("#unrealStart")
+    p.click('[data-time="180"]')
+    p.select_option("#level", "100")
+    assert not p.is_visible("#unrealStart")
+    p.click('[data-picker="level"] .bonus-level')
+    assert p.is_visible("#unrealStart")
+    assert p.inner_text("#unrealClock") == "3+1"
+    assert p.evaluate("""() => {
+        const r = $('unrealStart').getBoundingClientRect();
+        return $('unrealStart').contains(document.elementFromPoint(r.x + 10, r.bottom - 3));
+    }""")
+    shot(p, "unreal-entry")
+    p.click("#unrealStart")
+    p.wait_for_function("state?.unreal && !busy")
+    assert p.evaluate("state.black === 'Enormous' && state.difficulty === 200 && state.seconds === 180 && state.increment === 1")
+    assert p.inner_text("#gameType") == "Unreal"
+    for square in ["e2", "e4"]:
+        p.click(f'#board .sq[data-square="{square}"]')
+    p.wait_for_function("state.moves.length === 2 && !busy")
+    assert p.evaluate("state.turn === 'white' && state.black_ms > 180000")
+    shot(p, "unreal-board")
+    p.click("#resign")
+    p.click("#questionYes")
+    p.wait_for_selector("#resultDialog[open]")
+    p.click("#resultNew")
+    p.wait_for_function("!busy && state.unreal && state.moves.length === 0 && !state.result")
+    assert p.evaluate("state.increment === 1 && state.seconds === 180")
+    p.context.close()
+
+
 def offline(s):
     p = s.page(width=390, height=844, touch=True)
     p.wait_for_function("!!navigator.serviceWorker.controller")
@@ -132,6 +164,7 @@ if __name__ == "__main__":
             audio_test(s, fallback=True)
             audio_test(s, fallback=True, blocked=True)
             print("Web Audio, HTML media fallback and blocked playback detection OK")
+            unreal(s)
             themes(s)
             print(
                 "All ten themes, RU/UZ/EN, phone/tablet/desktop, custom time and black vs bot OK"

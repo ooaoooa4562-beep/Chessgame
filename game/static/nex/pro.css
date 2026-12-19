@@ -504,6 +504,39 @@ body[data-offline] .modes [data-mode="local"] {
   background: var(--solid);
   color: var(--ink);
 }
+#unrealStart {
+  scroll-margin-bottom: calc(80px + var(--safe-bottom));
+  margin-top: 10px;
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  background: #28232c;
+  color: #fff9ed;
+  border: 1px solid #6d5947;
+  padding: 10px 12px;
+  gap: 10px;
+}
+#unrealStart .unreal-icon {
+  display: flex;
+  color: #f0cc89;
+}
+#unrealStart strong,
+#unrealStart small {
+  display: block;
+}
+#unrealStart small {
+  font-size: 12px;
+  color: #e0d7cc;
+  font-weight: 550;
+}
+#unrealClock {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+#unrealStart .unreal-play {
+  color: #f0cc89;
+  font-size: 13px;
+}
 .device-choice {
   margin: 15px 0 0;
   display: flex;

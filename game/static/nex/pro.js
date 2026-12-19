@@ -282,7 +282,7 @@ function showResult(s) {
   $("ending").textContent = [
     shared && !draw ? tr(white ? "Белые победили" : "Чёрные победили") : "",
     tr(reasonText[s.ending] || "Партия завершена"),
-    s.rated ? "Elo · " + tr(s.category) : tr("Тренировка"),
+    s.unreal ? "Unreal · 200" : s.rated ? "Elo · " + tr(s.category) : tr("Тренировка"),
   ]
     .filter(Boolean)
     .join(" · ");

@@ -91,7 +91,7 @@ class DifficultyTests(TestCase):
         board.push_uci("a2a3")
         for n in difficulty.PROFILES:
             with self.subTest(difficulty=n):
-                room = Room(level=requested_level({"difficulty": n}), seconds=0)
+                room = Room(level=requested_level({"difficulty": n}, allow_unreal=True), seconds=0)
                 self.assertIn(engine_reply(room, board, max_budget=0.03), board.legal_moves)
 
     @skipUnless(Path(ENGINE).is_file() and (Path(os.getenv("SYZYGY_PATH", "/opt/syzygy")) / "KPvK.rtbw").is_file(), "Syzygy unavailable")

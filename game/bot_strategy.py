@@ -4,6 +4,8 @@ The positional layer never invents moves: only legal engine candidates qualify.
 It is deterministic for a given position and evaluated candidate list.
 """
 
+import secrets
+
 import chess
 
 VALUES = {
@@ -24,6 +26,28 @@ PROFILES = {
     12: (3, 8, 35),
     18: (2, 10, 15),
 }
+
+
+def build_book(lines):
+    entries = {}
+    for line in lines:
+        board = chess.Board()
+        for san in line.split():
+            move = board.parse_san(san)
+            entries.setdefault(tuple(board.move_stack), set()).add(move)
+            board.push(move)
+    return {key: tuple(moves) for key, moves in entries.items()}
+
+
+def opening(board, book):
+    if len(board.move_stack) >= 16 or board.root().fen() != chess.STARTING_FEN:
+        return None
+    choices = book.get(tuple(board.move_stack))
+    if choices:
+        move = secrets.choice(choices)
+        if move in board.legal_moves:
+            return move
+    return None
 
 
 def advance(square, color):

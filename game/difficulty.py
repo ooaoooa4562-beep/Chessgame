@@ -2,9 +2,8 @@
 from bisect import bisect_right
 from pathlib import Path
 import os
-import secrets
 
-import chess
+from . import bot_strategy, enormous
 
 # Milestone: name, Stockfish skill, maximum search time, depth cap (0 = time only).
 MILESTONES = {
@@ -29,6 +28,8 @@ DEMO_LIMIT = 0.65
 
 
 def profile(value):
+    if value == enormous.LEVEL:
+        return "Enormous", 20, enormous.SEARCH_SECONDS, None
     i = bisect_right(STEPS, value) - 1
     start = STEPS[i]
     label, skill, seconds, depth = MILESTONES[start]
@@ -43,7 +44,7 @@ def profile(value):
     return label, skill, seconds, depth or None
 
 
-PROFILES = {n: profile(n) for n in range(1, 102)}
+PROFILES = {n: profile(n) for n in (*range(1, 102), enormous.LEVEL)}
 
 
 def resolve(data, legacy):
@@ -93,29 +94,11 @@ _LINES = (
 )
 
 
-def _book():
-    entries = {}
-    for line in _LINES:
-        board = chess.Board()
-        for san in line.split():
-            move = board.parse_san(san)
-            entries.setdefault(tuple(board.move_stack), set()).add(move)
-            board.push(move)
-    return {key: tuple(moves) for key, moves in entries.items()}
-
-
-BOOK = _book()
+BOOK = bot_strategy.build_book(_LINES)
 
 
 def opening(board):
-    if len(board.move_stack) >= 10 or board.root().fen() != chess.STARTING_FEN:
-        return None
-    choices = BOOK.get(tuple(board.move_stack))
-    if choices:
-        move = secrets.choice(choices)
-        if move in board.legal_moves:
-            return move
-    return None
+    return bot_strategy.opening(board, BOOK)
 
 
 def configure_engine(engine):

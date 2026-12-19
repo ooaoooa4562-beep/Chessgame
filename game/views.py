@@ -12,7 +12,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
-from . import competition, bot_strategy, difficulty
+from . import competition, bot_strategy, difficulty, enormous
 from .realtime import notify
 from .admin_access import is_owner, blocked, switch_enabled
 
@@ -48,13 +48,37 @@ def close_bot():
 atexit.register(close_bot)
 
 
-def requested_level(data):
-    return difficulty.resolve(data, BOT_LEVELS)
+def requested_level(data, *, allow_unreal=False):
+    level = difficulty.resolve(data, BOT_LEVELS)
+    if not allow_unreal and level == difficulty.OFFSET + enormous.LEVEL:
+        return None
+    return level
 
 
 def bot_profile(level):
     n = difficulty.number(level)
     return difficulty.PROFILES[n] if n else BOT_LEVELS[level]
+
+
+def _open_engine():
+    engine = chess.engine.SimpleEngine.popen_uci(
+        os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
+    )
+    try:
+        difficulty.configure_engine(engine)
+        return engine
+    except Exception:
+        engine.close()
+        raise
+
+
+def _enormous_reply(engine, room, board, budget):
+    if room.seconds:
+        left = clock(room, board, timezone.now())[0 if board.turn else 1]
+        if left <= 0:
+            return None
+        budget = difficulty.budget_for(budget, left, room.increment, board)
+    return enormous.search(engine, board, budget, str(room.pk))
 
 
 def engine_reply(r, b, level=None, max_budget=None):
@@ -65,23 +89,40 @@ def engine_reply(r, b, level=None, max_budget=None):
     if strength and strength >= 50:
         if r.seconds and clock(r, b, timezone.now())[0 if b.turn else 1] <= 0:
             return None
-        move = difficulty.opening(b)
+        move = enormous.shortcut(b) if strength == enormous.LEVEL else difficulty.opening(b)
         if move:
             return move
+    if max_budget is not None:
+        budget = min(budget, max_budget)
+    # A long NEXUS search should not stall a blitz game. Borrow the existing
+    # analysis slot only on contention, never running a third engine.
+    acquired = _bot_lock.acquire(blocking=False)
+    if not acquired and strength == enormous.LEVEL:
+        from .analysis import ENGINE_SLOT
+
+        # If both are busy, check both slots again instead of joining the
+        # long search queue after missing a short analysis by a few ms.
+        for _ in range(10):
+            if ENGINE_SLOT.acquire(timeout=0.1):
+                try:
+                    with _open_engine() as spare:
+                        return _enormous_reply(spare, r, b, budget)
+                finally:
+                    ENGINE_SLOT.release()
+            acquired = _bot_lock.acquire(timeout=0.1)
+            if acquired:
+                break
     # Keep time for the HTTP response even when another game owns the engine.
     deadline = time.monotonic() + 23
-    if not _bot_lock.acquire(timeout=19):
+    if not acquired and not _bot_lock.acquire(timeout=19):
         raise TimeoutError("Engine busy")
     try:
         try:
             if _bot_engine is None:
-                _bot_engine = chess.engine.SimpleEngine.popen_uci(
-                    os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
-                )
-                difficulty.configure_engine(_bot_engine)
+                _bot_engine = _open_engine()
+            if strength == enormous.LEVEL:
+                return _enormous_reply(_bot_engine, r, b, budget)
             budget = min(budget, max(0.02, deadline - time.monotonic()))
-            if max_budget is not None:
-                budget = min(budget, max_budget)
             if r.seconds:
                 remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
                 if remaining <= 0:
@@ -418,6 +459,7 @@ def payload(r, uid):
         "mode": r.mode,
         "level": difficulty.number(r.level) or r.level,
         "difficulty": difficulty.number(r.level),
+        "unreal": r.mode == "bot" and difficulty.number(r.level) == enormous.LEVEL,
         "bot_goal": bot_goal(moves) if r.mode == "bot" and moves and can_move else "",
         "legal": all_legal if can_move else [],
         "captures": all_captures if can_move else [],
@@ -473,15 +515,17 @@ def new(request):
     seconds = data.get("seconds", 300)
     if "difficulty" in data and mode != "bot":
         return err("Неверные настройки")
-    level = requested_level(data)
+    level = requested_level(data, allow_unreal=mode == "bot")
     increment = data.get("increment", 0)
     if any(type(x) is not int for x in (seconds, level, increment)):
         return err("Неверные настройки")
-    if (
-        not 0 <= seconds <= 10800
-        or not 0 <= increment <= 60
-        or (not seconds and increment)
-    ):
+    if not 0 <= seconds <= 10800 or not 0 <= increment <= 60:
+        return err("Неверные настройки")
+    unreal = difficulty.number(level) == enormous.LEVEL
+    if unreal:
+        seconds = seconds or enormous.DEFAULT_SECONDS
+        increment = enormous.INCREMENT
+    elif not seconds and increment:
         return err("Неверные настройки")
     if (
         mode == "match"
@@ -583,7 +627,7 @@ def new(request):
             white=uid,
             white_name=name,
             black="engine" if mode == "bot" else uid if mode == "local" else "",
-            black_name="Stockfish · " + bot_profile(level)[0]
+            black_name=("Enormous" if unreal else "Stockfish · " + bot_profile(level)[0])
             if mode == "bot"
             else "Чёрные"
             if mode == "local"

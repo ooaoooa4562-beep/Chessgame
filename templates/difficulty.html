@@ -24,4 +24,12 @@
     <output for="{{ picker }}Range"></output>
     <button type="button" class="bonus-level" hidden aria-pressed="false">101 · NEXUS</button>
   </div>
+  {% if picker == "level" %}
+  <button id="unrealStart" type="button" hidden disabled>
+    <span class="unreal-icon" aria-hidden="true"></span>
+    <span><strong>Unreal</strong><small>Enormous · 200</small></span>
+    <span id="unrealClock">5+1</span>
+    <span class="unreal-play">Играть</span>
+  </button>
+  {% endif %}
 </div>
