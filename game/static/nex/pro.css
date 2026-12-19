@@ -475,6 +475,35 @@ body[data-offline] .modes [data-mode="local"] {
 .engine-config select {
   padding-inline: 8px;
 }
+.strength-scale,
+.strength-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.strength-scale input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.strength-foot .bonus-level {
+  font-size: 12px;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+.strength-foot .bonus-level[aria-pressed="true"] {
+  background: var(--solid);
+  color: var(--ink);
+}
 .device-choice {
   margin: 15px 0 0;
   display: flex;

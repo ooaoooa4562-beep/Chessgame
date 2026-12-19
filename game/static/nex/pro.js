@@ -107,13 +107,13 @@ function setupShell() {
   get("resultNew").onclick = () => {
     get("resultDialog").close();
     if (["local", "bot"].includes(state.mode)) {
-      const { mode, seconds, level, increment } = state;
+      const { mode, seconds, level, difficulty, increment } = state;
       action(async () => {
         accept(
           await api("new", {
             mode,
             seconds,
-            level,
+            ...(difficulty ? { difficulty } : { level }),
             increment,
             device: state.device,
             color: mode === "bot" ? state.color : "white",
@@ -198,7 +198,8 @@ function person(side, s, final = false) {
   text.append(node("strong", name));
   const detail = node("small");
   detail.append(badge, tr(side === "white" ? "Белые" : "Чёрные"));
-  if (rating != null && s.seconds) detail.append(" · " + rating);
+  if (s.difficulty && s.mode === "bot" && side !== s.color) detail.append(" · " + tr("Уровень ИИ") + " " + s.difficulty);
+  else if (rating != null && s.seconds) detail.append(" · " + rating);
   if (final && info?.delta != null) {
     const n = info.delta;
     detail.append(node("b", " " + (n > 0 ? "+" : "") + n, n < 0 ? "minus" : "plus"));

@@ -231,12 +231,12 @@ def select_move(engine, board, level, skill, budget, depth, game):
     import chess.engine
 
     if level not in PROFILES or budget < 0.055:
-        engine.configure({"Skill Level": skill, "Threads": 1, "Hash": 16})
+        engine.configure({"Skill Level": skill})
         return engine.play(
             board, chess.engine.Limit(time=budget, depth=depth), game=game
         ).move
     count, cap, _ = PROFILES[level]
-    engine.configure({"Skill Level": 20, "Threads": 1, "Hash": 16})
+    engine.configure({"Skill Level": 20})
     infos = engine.analyse(
         board,
         chess.engine.Limit(time=budget, depth=cap),

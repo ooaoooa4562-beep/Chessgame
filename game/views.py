@@ -12,7 +12,7 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
-from . import competition, bot_strategy
+from . import competition, bot_strategy, difficulty
 from .realtime import notify
 from .admin_access import is_owner, blocked, switch_enabled
 
@@ -48,23 +48,48 @@ def close_bot():
 atexit.register(close_bot)
 
 
+def requested_level(data):
+    return difficulty.resolve(data, BOT_LEVELS)
+
+
+def bot_profile(level):
+    n = difficulty.number(level)
+    return difficulty.PROFILES[n] if n else BOT_LEVELS[level]
+
+
 def engine_reply(r, b, level=None, max_budget=None):
     global _bot_engine, _bot_idle
-    with _bot_lock:
+    level = r.level if level is None else level
+    strength = difficulty.number(level)
+    _, skill, budget, depth = bot_profile(level)
+    if strength and strength >= 50:
+        if r.seconds and clock(r, b, timezone.now())[0 if b.turn else 1] <= 0:
+            return None
+        move = difficulty.opening(b)
+        if move:
+            return move
+    # Keep time for the HTTP response even when another game owns the engine.
+    deadline = time.monotonic() + 23
+    if not _bot_lock.acquire(timeout=19):
+        raise TimeoutError("Engine busy")
+    try:
         try:
             if _bot_engine is None:
                 _bot_engine = chess.engine.SimpleEngine.popen_uci(
                     os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
                 )
-            level = r.level if level is None else level
-            label, skill, budget, depth = BOT_LEVELS[level]
+                difficulty.configure_engine(_bot_engine)
+            budget = min(budget, max(0.02, deadline - time.monotonic()))
             if max_budget is not None:
                 budget = min(budget, max_budget)
             if r.seconds:
                 remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
                 if remaining <= 0:
                     return None
-                budget = min(budget, max(0.02, remaining / 1000 - 0.08))
+                if strength:
+                    budget = difficulty.budget_for(budget, remaining, r.increment, b)
+                else:
+                    budget = min(budget, max(0.02, remaining / 1000 - 0.08))
             return bot_strategy.select_move(
                 _bot_engine, b, level, skill, budget, depth, str(r.pk)
             )
@@ -86,6 +111,8 @@ def engine_reply(r, b, level=None, max_budget=None):
                 _bot_idle = threading.Timer(10, release)
                 _bot_idle.daemon = True
                 _bot_idle.start()
+    finally:
+        _bot_lock.release()
 
 
 def err(message, status=400):
@@ -106,7 +133,7 @@ def home(request):
         "index.html",
         {
             "csrf": get_token(request),
-            "bot_levels": BOT_LEVELS,
+            "bot_levels": difficulty.MILESTONES,
             "bot_username": os.getenv("BOT_USERNAME", "").lstrip("@"),
         },
     )
@@ -389,7 +416,8 @@ def payload(r, uid):
         "black": display_player(r, "black"),
         "waiting": not bool(r.black),
         "mode": r.mode,
-        "level": r.level,
+        "level": difficulty.number(r.level) or r.level,
+        "difficulty": difficulty.number(r.level),
         "bot_goal": bot_goal(moves) if r.mode == "bot" and moves and can_move else "",
         "legal": all_legal if can_move else [],
         "captures": all_captures if can_move else [],
@@ -443,7 +471,9 @@ def new(request):
     if color not in ("white", "black", "random"):
         return err("Неверные настройки")
     seconds = data.get("seconds", 300)
-    level = data.get("level", 3)
+    if "difficulty" in data and mode != "bot":
+        return err("Неверные настройки")
+    level = requested_level(data)
     increment = data.get("increment", 0)
     if any(type(x) is not int for x in (seconds, level, increment)):
         return err("Неверные настройки")
@@ -451,7 +481,6 @@ def new(request):
         not 0 <= seconds <= 10800
         or not 0 <= increment <= 60
         or (not seconds and increment)
-        or level not in BOT_LEVELS
     ):
         return err("Неверные настройки")
     if (
@@ -554,7 +583,7 @@ def new(request):
             white=uid,
             white_name=name,
             black="engine" if mode == "bot" else uid if mode == "local" else "",
-            black_name="Stockfish · " + BOT_LEVELS[level][0]
+            black_name="Stockfish · " + bot_profile(level)[0]
             if mode == "bot"
             else "Чёрные"
             if mode == "local"
@@ -804,4 +833,4 @@ def worker(request):
 
 
 def offline(request):
-    return render(request, "index.html", {"offline": True, "bot_levels": BOT_LEVELS})
+    return render(request, "index.html", {"offline": True, "bot_levels": difficulty.MILESTONES})

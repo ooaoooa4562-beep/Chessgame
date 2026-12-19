@@ -129,7 +129,48 @@ function syncTime() {
   $("rated").disabled = !account?.telegram || !secs;
   if ($("rated").disabled) $("rated").checked = false;
 }
+function initDifficulty(box) {
+  const id = box.dataset.picker,
+    select = $(id),
+    slider = $(id + "Range"),
+    bonus = box.querySelector(".bonus-level"),
+    summary = box.querySelector("output"),
+    presets = Array.from(select.options),
+    special = presets.at(-1),
+    storageKey = "chess-strength-" + id;
+  let custom;
+  function update(value) {
+    const n = Number.isInteger(value) && value >= 1 && value <= 101 ? value : 10;
+    const i = presets.findIndex((option) => Number(option.value) >= n);
+    let option = presets[i], cap = Number(option.dataset.cap);
+    custom?.remove();
+    if (Number(option.value) !== n) {
+      const prev = presets[i - 1], base = Number(prev.dataset.cap);
+      cap = base + ((cap - base) * (n - Number(prev.value))) / (Number(option.value) - Number(prev.value));
+      custom = new Option(n + " · " + prev.textContent.split(" · ")[1], String(n));
+      select.insertBefore(custom, option);
+      option = custom;
+    }
+    special.disabled = special.hidden = n !== 101;
+    select.value = String(n);
+    slider.value = String(Math.min(100, n));
+    slider.setAttribute("aria-valuetext", option.textContent);
+    bonus.hidden = n < 100;
+    bonus.setAttribute("aria-pressed", String(n === 101));
+    const demo = id === "autoLevel";
+    if (demo) cap = Math.min(cap, 0.65);
+    const limit = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(cap);
+    summary.textContent = (demo ? tr("Режим автоигры") + " · " : "") + tr("До") + " " + limit + " " + tr("с на ход");
+    if (!demo) $("botSubtitle").textContent = "Stockfish · " + n;
+    savePref(storageKey, String(n));
+  }
+  slider.oninput = () => update(slider.valueAsNumber);
+  select.onchange = () => update(Number(select.value));
+  bonus.onclick = () => update(select.value === "101" ? 100 : 101);
+  update(Number(pref(storageKey, "10")));
+}
 function initStudio() {
+  document.querySelectorAll("[data-picker]").forEach(initDifficulty);
   syncTime();
   const advanced = document.querySelector(".advanced");
   for (const b of document.querySelectorAll("[data-time]"))

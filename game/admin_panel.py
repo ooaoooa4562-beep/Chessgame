@@ -681,12 +681,12 @@ def auto_start(request):
         return JsonResponse(
             {"error": "Заверши активную рейтинговую партию"}, status=409
         )
-    from .views import BOT_LEVELS, payload, body
+    from .views import requested_level, payload, body
     from .admin_access import switch_enabled
 
     data = body(request)
-    level = data.get("level", 3)
-    if type(level) is not int or level not in BOT_LEVELS:
+    level = requested_level(data)
+    if level is None:
         return JsonResponse({"error": "Invalid level"}, status=400)
     if not switch_enabled("bot"):
         return JsonResponse({"error": "New games disabled for this mode"}, status=503)
@@ -727,13 +727,14 @@ def auto_start(request):
 @owner_only
 def auto_step(request, code):
     import chess.engine
-    from .views import BOT_LEVELS, body, board, engine_reply, finish_move, payload
+    from .views import requested_level, body, board, engine_reply, finish_move, payload
+    from .difficulty import DEMO_LIMIT
     from .admin_access import switch_enabled
 
     data = body(request)
-    level = data.get("level", 3)
+    level = requested_level(data)
     ply = data.get("ply")
-    if type(level) is not int or level not in BOT_LEVELS or type(ply) is not int:
+    if level is None or type(ply) is not int:
         return JsonResponse({"error": "Invalid input"}, status=400)
     if not switch_enabled("bot"):
         return JsonResponse({"error": "New games disabled for this mode"}, status=503)
@@ -771,7 +772,7 @@ def auto_step(request, code):
             return JsonResponse(payload(r, OWNER))
         try:
             move = engine_reply(
-                r, b, level=level if b.turn else r.level, max_budget=0.65
+                r, b, level=level if b.turn else r.level, max_budget=DEMO_LIMIT
             )
         except (OSError, chess.engine.EngineError, TimeoutError):
             return JsonResponse({"error": "Stockfish unavailable"}, status=503)

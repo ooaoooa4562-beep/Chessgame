@@ -832,7 +832,7 @@ function start(mode, opening = "") {
         seconds,
         increment: seconds ? Number($("increment").value) : 0,
         rated: mode === "match" && $("rated").checked,
-        level: Number($("level").value),
+        ...(mode === "bot" ? { difficulty: Number($("level").value) } : {}),
         color: mode === "bot" && !opening ? $("botColor").value : "white",
       })
     );
@@ -2381,7 +2381,7 @@ async function stepAuto() {
   busy = true;
   generation++;
   try {
-    const next = await api("admin/auto/" + id + "/step", { ply, level: Number($("autoLevel").value) });
+    const next = await api("admin/auto/" + id + "/step", { ply, difficulty: Number($("autoLevel").value) });
     if (state?.id === id) accept(next);
   } catch (e) {
     stopAuto();
@@ -2399,7 +2399,7 @@ $("autoStart").onclick = async () => {
   if (!ownerReady || busy || autoInFlight) return;
   stopAuto();
   await action(async () => {
-    accept(await api("admin/auto/start", { level: Number($("autoLevel").value) }));
+    accept(await api("admin/auto/start", { difficulty: Number($("autoLevel").value) }));
     $("adminDialog").close();
     page("game");
     autoRunning = true;

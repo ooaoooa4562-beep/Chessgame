@@ -112,8 +112,9 @@ class ChessTests(TestCase):
         self.assertEqual(BOT_LEVELS[22], ("GrandMaster", 20, 5.0, None))
         for path in ("/", "/offline/"):
             page = self.client.get(path)
-            self.assertContains(page, '<option value="22">10 · GrandMaster</option>', count=2)
-            self.assertContains(page, '<option value="3" selected>', count=2)
+            self.assertContains(page, "90 · GrandMaster</option>", count=2)
+            self.assertContains(page, "100 · Absolute</option>", count=2)
+            self.assertContains(page, 'type="range" min="1" max="100"', count=2)
         for level,(name,skill,budget,depth) in BOT_LEVELS.items():
             self.assertTrue(0<=skill<=20)
             self.assertGreater(budget,0)
@@ -398,6 +399,18 @@ class ChessTests(TestCase):
         from .admin_panel import csv_cell
         self.assertEqual(csv_cell("=1+1"),"'=1+1")
         self.assertEqual(csv_cell("normal"),"normal")
+
+    def test_admin_difficulty_scale(self):
+        client = self.owner_client()
+        path = "admin/auto/start"
+        self.assertEqual(self.post(path, {"difficulty": 102}, client).status_code, 400)
+        data = self.post(path, {"difficulty": 101}, client).json()
+        self.assertEqual(data["difficulty"], 101)
+        path = "admin/auto/" + data["id"] + "/step"
+        for ply in (0, 1):
+            response = self.post(path, {"difficulty": 101, "ply": ply}, client)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.json()["moves"]), ply + 1)
 
     def test_auto_demo_is_owner_only_and_isolated(self):
         import chess

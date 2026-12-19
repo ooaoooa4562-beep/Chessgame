@@ -13,17 +13,17 @@
       }
     </script>
     <link rel="stylesheet" href="/static/nex/board.css?v=3" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=3" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=5" />
     <script defer src="/static/nex/icons.js?v=3"></script>
-    <script defer src="/static/nex/languages.js?v=4"></script>
-    <script defer src="/static/nex/pro.js?v=3"></script>
+    <script defer src="/static/nex/languages.js?v=5"></script>
+    <script defer src="/static/nex/pro.js?v=5"></script>
     <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
     <script defer src="/static/nex/soundbank.js?v=3"></script>
     <script defer src="/static/nex/audio-engine.js?v=3"></script>
     <script defer src="/static/nex/audio-events.js?v=3"></script>
-    <script defer src="/static/nex/studio.js?v=3"></script>
+    <script defer src="/static/nex/studio.js?v=5"></script>
     <script defer src="/static/nex/local.js?v=3"></script>
-    <script defer src="/static/nex/app.js?v=3"></script>
+    <script defer src="/static/nex/app.js?v=5"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -108,16 +108,7 @@
                   <span class="symbol"></span><strong>На двоих</strong><span>Одно устройство</span>
                 </button>
               </div>
-              <div class="row engine-config"><div>
-                <label for="level">Уровень ИИ</label>
-                <select id="level">
-                  {% for level, config in bot_levels.items %}
-                  <option value="{{ level }}"{% if level == 3 %} selected{% endif %}>{{ forloop.counter }} · {{ config.0 }}</option>
-                  {% endfor %}
-                </select></div>
-                <div><label for="botColor">Цвет против ИИ</label>
-                <select id="botColor"><option value="white">Белые</option><option value="black">Чёрные</option><option value="random">Случайный</option></select></div>
-              </div>
+              {% include "difficulty.html" with picker="level" %}
               <label class="device-choice"><input type="checkbox" id="deviceOnly"> На двоих без интернета</label>
             </div>
           </div>
@@ -348,13 +339,9 @@
         <div id="adminMetrics" class="admin-metrics"></div>
         <div class="panel stack">
           <h3>Автоигра</h3>
-          <small>Bot vs Bot · Private · Unrated</small><label for="autoLevel">Уровень ИИ</label
-          ><select id="autoLevel">
-            {% for level, config in bot_levels.items %}
-            <option value="{{ level }}"{% if level == 3 %} selected{% endif %}>{{ forloop.counter }} · {{ config.0 }}</option>
-            {% endfor %}
-          </select
-          ><button id="autoStart" class="primary">Начать автоигру</button>
+          <small>Bot vs Bot · Private · Unrated</small>
+          {% include "difficulty.html" with picker="autoLevel" %}
+          <button id="autoStart" class="primary">Начать автоигру</button>
         </div>
         <div class="panel stack">
           <h3>Отчёты</h3>
