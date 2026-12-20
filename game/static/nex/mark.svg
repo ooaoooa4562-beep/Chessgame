@@ -1,8 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-<title>Chess</title>
-<rect width="48" height="48" rx="9" fill="#14584c"/>
-<path fill="#fff5de" d="M9 24 18 13l-1-6 8 4c10 .5 14 11 13 24H15c0-5 3.4-8.3 9-11.5l-.5-3-9 7.8-5.5-1.8V24Z"/>
-<path d="m24 14 3 2c4.5 4 5 10 4 14M14 39h25" stroke="#14584c" stroke-width="2.2" stroke-linecap="round"/>
-<circle cx="19.5" cy="17.8" r="1.5" fill="#14584c"/>
-<path d="M13 38h26" stroke="#fff5de" stroke-width="2.8"/>
+  <title>Chess</title>
+  <rect width="48" height="48" rx="12" fill="#bce67c"/>
+  <path fill="#162d25" d="M8 24 16 13l4-2-1-7 8 6c11 2 13 12 12 24H14c1-5 10-7 10-14l-9 9-6-1Z"/>
+  <path d="M26 14q8 5 7 15m-15-11 2-1" stroke="#bce67c" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="m14 37-2 4h29l-2-4Z" fill="#162d25"/>
 </svg>

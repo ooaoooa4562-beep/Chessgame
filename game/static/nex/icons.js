@@ -1,5 +1,6 @@
 // Chess line icons. The shapes use a common 24-unit grid.
 const shapes = {
+  news: '<path d="M5 18h14l-1.8-3.5V10a5.2 5.2 0 0 0-10.4 0v4.5L5 18ZM10 21q2 2 4 0M11 3h2"/>',
   star: '<path d="m12 2 3 6.5 7 .9-5.1 5 1.4 7-6.3-3.5-6.3 3.5 1.4-7-5.1-5 7-.9z"/>',
   branch:
     '<path d="M6 5v14m0-5c0-6 12-1 12-9m-3 3 3-3 3 3"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/>',

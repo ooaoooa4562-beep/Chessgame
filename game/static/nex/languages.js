@@ -1,4 +1,12 @@
 const LEX = {
+  "Сделай ход, чтобы выбрать соперника": ["Make a move to choose an opponent", "Raqib tanlash uchun yuring"],
+  "Показать доску": ["Show board", "Taxtani ko‘rsatish"],
+  "Скрыть доску": ["Hide board", "Taxtani yashirish"],
+  "Настройки компьютера": ["Computer settings", "Kompyuter sozlamalari"],
+  "К партии": ["Live", "O‘yinga"],
+  "Просмотр позиции": ["Position preview", "Vaziyatni ko‘rish"],
+  "Часы идут": ["Clock running", "Soat ishlayapti"],
+  "Новости Chess": ["Chess news", "Chess yangiliklari"],
   "Сравнить ходы": ["Compare moves", "Yurishlarni solishtirish"],
   "До хода": ["Before move", "Yurishdan oldin"],
   "После хода": ["After move", "Yurishdan keyin"],

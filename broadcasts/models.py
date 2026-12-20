@@ -22,6 +22,14 @@ class Campaign(models.Model):
     target = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="revisions")
 
 
+class Bulletin(models.Model):
+    """Text available in the app only after the creator confirms a new post."""
+
+    campaign = models.OneToOneField(Campaign, primary_key=True, on_delete=models.CASCADE)
+    body = models.TextField()
+    updated = models.DateTimeField(default=timezone.now, db_index=True)
+
+
 class Delivery(models.Model):
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE)
     subscriber = models.ForeignKey(Subscriber, on_delete=models.CASCADE)

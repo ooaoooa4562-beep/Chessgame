@@ -7,7 +7,7 @@
 | Метод и маршрут | Данные и поведение |
 |---|---|
 | POST auth | `initData` из Telegram WebApp без преобразований. Пустая строка сохраняет сессию или открывает гостя. Проверяются HMAC, время и Telegram ID. Возвращает name, avatar, telegram, admin и opening |
-| GET dashboard | Активная партия, рейтинг Blitz, лига, последние результаты |
+| GET dashboard | Активная партия, рейтинг Blitz, лига, последние результаты и массив `news` с полями `body` и `updated`. До восьми записей для Telegram, пустой массив для гостей |
 | GET active | Идентификатор актуальной комнаты либо null |
 | POST new | `mode` из match, friend, local, bot. Для bot можно передать color со значением white, black или random. Целые seconds 0–10800, increment 0–60, для бота difficulty и логическое rated. Ноль секунд отключает часы и требует нулевого добавления. Рейтинг доступен только в match с часами для подтверждённых пользователей |
 | POST join | `id` комнаты UUID. Рейтинговый поиск идёт через new |

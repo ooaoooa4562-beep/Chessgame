@@ -6,7 +6,7 @@ from django.db.models import Count
 from django.utils import timezone
 from game.admin_access import OWNER
 from game.models import Profile
-from .models import Subscriber, Campaign, Delivery, WorkerState
+from .models import Bulletin, Subscriber, Campaign, Delivery, WorkerState
 
 def is_owner(uid):
     return "tg:" + str(uid) == OWNER
@@ -75,6 +75,24 @@ def tracked(c):
     return Delivery.objects.filter(campaign=c, status="sent", message_id__isnull=False)
 
 
+def post_text(data):
+    return data.get("text") or data.get("caption") or ""
+
+
+def update_news(c):
+    # Keep the feed and the confirmed operation in the same transaction.
+    # Never expose Telegram file IDs, entities, chat IDs or draft payloads.
+    if c.kind == "publish":
+        if post_text(c.payload).strip():
+            Bulletin.objects.create(campaign=c, body=post_text(c.payload))
+    else:
+        original = Bulletin.objects.filter(campaign_id=c.target_id)
+        if c.kind == "delete":
+            original.delete()
+        elif c.kind == "edit":
+            original.update(body=post_text(c.payload), updated=timezone.now())
+
+
 def preview(campaign):
     owner = campaign.owner
     if campaign.kind == "publish":
@@ -82,8 +100,10 @@ def preview(campaign):
         audience = Subscriber.objects.filter(enabled=True).exclude(pk=owner).count() + 1
         disabled = Subscriber.objects.filter(enabled=False).exclude(pk=owner).count()
         publish_to(owner, campaign.payload)
+        news = ("Текст также появится в новостях игры для всех Telegram-игроков."
+                if post_text(campaign.payload).strip() else "Медиа без подписи останется только в чате.")
         prompt = (f"Предпросмотр · получателей {audience}, включая тебя. "
-                  f"Отключили новости: {disabled}.\nОпубликовать")
+                  f"Отключили новости: {disabled}.\n{news}\nОпубликовать")
     else:
         target = campaign.target
         count = tracked(target).count()
@@ -96,6 +116,8 @@ def preview(campaign):
             data.update(campaign.payload)
             publish_to(owner, data)
             prompt = f"Изменить пост у {count} получателей?"
+        if Bulletin.objects.filter(campaign=target).exists():
+            prompt += "\nЭто также изменит ленту новостей игры."
         prompt += f"\nИсходная рассылка {target.id}\nПодтвердить"
     code = campaign.id.hex[:16]
     send(owner, f"{prompt} → /confirm_{code}\nОтменить → /cancel_{code}")
@@ -115,6 +137,14 @@ def stats(c):
     reasons = c.delivery_set.filter(status="failed").values("failure").annotate(n=Count("id"))
     detail = "".join(f"\n{labels.get(item['failure'], 'Причина не записана')}: {item['n']}"
                      for item in reasons)
+    if c.status == "queued":
+        waiting = c.delivery_set.filter(status="pending").exclude(failure="").first()
+        if waiting:
+            reason = {"connect": "нет соединения", "configuration": "проверь BOT_TOKEN",
+                      "rate_limit": "лимит Telegram"}.get(waiting.failure, "пауза")
+            detail += f"\nПовтор автоматически · {reason}"
+    if c.kind == "publish" and Bulletin.objects.filter(campaign=c).exists():
+        detail += "\nТекст доступен в новостях Chess."
     return ("Рассылка " + str(c.id) + target + "\nСтатус: " + c.status +
             "\n" + action + ": " + str(counts.get("sent", 0)) +
             ("\nУдалено ранее: " + str(counts.get("deleted", 0)) if c.kind == "publish" else "") +
@@ -197,7 +227,7 @@ def message(uid, msg, update_id):
                         failure = "Дождись завершения исходной рассылки."
                     elif target.revisions.filter(status="queued").exists():
                         failure = "Дождись завершения предыдущего изменения."
-                    elif not tracked(target).exists():
+                    elif not tracked(target).exists() and not Bulletin.objects.filter(campaign=target).exists():
                         failure = "Нет сохранённых ID сообщений для этой рассылки. Старые посты удалить или изменить нельзя."
                     else:
                         Campaign.objects.filter(owner=uid, status__in=["awaiting", "preview"]).update(status="cancelled")
@@ -223,6 +253,9 @@ def message(uid, msg, update_id):
             send(uid, stats(c) + "\nID: " + str(c.id) if c else "Рассылок пока нет.")
         elif cmd == "/cancelbroadcast":
             with transaction.atomic():
+                WorkerState.objects.get_or_create(pk=1)
+                WorkerState.objects.select_for_update().get(pk=1)
+                Bulletin.objects.filter(campaign__owner=uid, campaign__status="queued").delete()
                 Campaign.objects.filter(owner=uid, status__in=["awaiting", "preview", "queued"]).update(status="cancelled")
                 Delivery.objects.filter(campaign__owner=uid, campaign__status="cancelled", status="pending").update(status="skipped")
             send(uid, "Черновики и оставшаяся очередь отменены. Уже отправленные сообщения остаются.")
@@ -302,6 +335,7 @@ def decide(uid, campaign_id, action):
                 Delivery.objects.bulk_create(batch)
                 batch.clear()
         Delivery.objects.bulk_create(batch)
+        update_news(c)
         count = c.delivery_set.count()
         c.status = "queued" if count else "done"
         c.report_pending = True
@@ -330,6 +364,17 @@ def callback(uid, event):
     return True
 
 
+def retry_policy(exc):
+    """Only explicit rejections or failures before transmission are safe to repeat."""
+    if exc.status == 429:
+        return "rate_limit", max(1, exc.retry_after or 30)
+    if exc.reason == "connect":
+        return "connect", 15
+    if exc.status == 401 or exc.reason == "configuration":
+        return "configuration", 120
+    return "", 0
+
+
 def send_report():
     """Claim one completed report. Never replay a publication to deliver a report."""
     from game.telegram_bot import TelegramError
@@ -351,10 +396,11 @@ def send_report():
     try:
         send(c.owner, body)
     except TelegramError as exc:
-        if exc.status == 429:
+        _, retry = retry_policy(exc)
+        if retry:
             with transaction.atomic():
                 guard = WorkerState.objects.select_for_update().get(pk=1)
-                guard.next_at = max(guard.next_at, timezone.now() + timedelta(seconds=exc.retry_after or 30))
+                guard.next_at = max(guard.next_at, timezone.now() + timedelta(seconds=retry))
                 guard.save(update_fields=["next_at"])
                 Campaign.objects.filter(pk=c.pk).update(report_pending=True)
         # Uncertain delivery is not retried. /broadcaststatus remains available.
@@ -375,13 +421,10 @@ def step():
         stale.update(status="unknown", updated=now)
         if Delivery.objects.filter(status="sending").exists():
             return False
-        row = Delivery.objects.filter(status="pending", campaign__status="queued").select_related("campaign", "subscriber").order_by("pk").first()
+        row = Delivery.objects.filter(status="pending", campaign__status="queued").select_related("campaign").order_by("pk").first()
         if not row:
             Campaign.objects.filter(status="queued").exclude(delivery__status__in=["pending", "sending"]).update(status="done")
             return False
-        if row.campaign.kind == "publish" and row.subscriber_id != row.campaign.owner and not row.subscriber.enabled:
-            Delivery.objects.filter(pk=row.pk).update(status="skipped", updated=now)
-            return True
         if not Delivery.objects.filter(pk=row.pk, status="pending").update(status="sending", updated=now):
             return False
         guard.next_at = now + timedelta(seconds=1 if row.subscriber_id == row.campaign.owner else 0.3)
@@ -415,8 +458,9 @@ def step():
                 raise RuntimeError("Invalid broadcast action")
             status = "sent"
     except TelegramError as exc:
-        if exc.status == 429:
-            status, retry = "pending", max(1, exc.retry_after or 30)
+        failure, retry = retry_policy(exc)
+        if retry:
+            status = "pending"
         elif exc.status in (400, 403):
             status = "failed"
             failure = exc.reason or ("forbidden" if exc.status == 403 else "bad_request")

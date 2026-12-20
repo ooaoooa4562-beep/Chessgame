@@ -313,6 +313,115 @@ function showResult(s) {
   dialog.showModal();
   GameAudio.result(s);
 }
+const wideDesk = matchMedia("(min-width: 901px) and (min-height: 521px), (min-width: 901px) and (pointer: fine)");
+
+function setupDesk() {
+  function layout() {
+    document.body.classList.toggle("desk", wideDesk.matches);
+    $("botOptions").open = wideDesk.matches;
+    if (!wideDesk.matches) closeTimeline();
+  }
+  layout();
+  wideDesk.addEventListener("change", layout);
+  const expand = $("boardExpand");
+  expand.onclick = () => {
+    const open = expand.getAttribute("aria-expanded") !== "true";
+    expand.setAttribute("aria-expanded", String(open));
+    expand.textContent = tr(open ? "Скрыть доску" : "Показать доску");
+    if (open) $("homeBoard").scrollIntoView({ block: "nearest" });
+  };
+  for (const id of ["homeSound", "gameSound"]) $(id).onclick = () => $("soundToggle").click();
+  $("newsOpen").prepend(symbol("news"));
+  $("newsClose").replaceChildren(symbol("close"));
+  for (const [id, glyph] of [["plyFirst", "first"], ["plyPrev", "prev"], ["plyNext", "next"]])
+    $(id).replaceChildren(symbol(glyph, 17));
+  $("plyFirst").onclick = () => viewPly(0);
+  $("plyPrev").onclick = () => viewPly((pastPly ?? state.moves.length) - 1);
+  $("plyNext").onclick = () => viewPly((pastPly ?? state.moves.length) + 1);
+  $("plyLive").onclick = closeTimeline;
+  document.addEventListener("keydown", (event) => {
+    if (!wideDesk.matches || tab !== "game" || event.altKey || event.ctrlKey || event.metaKey ||
+        event.shiftKey || document.querySelector("dialog[open]") ||
+        event.target.closest("input,select,textarea,[contenteditable=true]")) return;
+    const action = { KeyF: "flip", KeyM: "gameSound", KeyZ: "focusGame",
+      ArrowLeft: "plyPrev", ArrowRight: "plyNext", Home: "plyFirst", End: "plyLive", Escape: "plyLive" }[event.code];
+    if (!action || !$(action).getClientRects().length || $(action).disabled) return;
+    if (!event.repeat || event.code.startsWith("Arrow")) $(action).click();
+    event.preventDefault();
+  });
+  for (const [id, key] of [["flip", "F"], ["focusGame", "Z"], ["plyPrev", "←"], ["plyNext", "→"]])
+    $(id).title = ($(id).getAttribute("aria-label") || $(id).textContent) + " (" + key + ")";
+}
+
+function showNews(items) {
+  const open = $("newsOpen");
+  open.hidden = !items.length;
+  if (open.hidden) return;
+  const key = "chess.news." + account.audio_scope;
+  const latest = items[0].updated;
+  open.classList.toggle("unread", pref(key, "") !== latest);
+  open.onclick = () => {
+    const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" });
+    $("bulletins").replaceChildren(...items.map((item) => {
+      const post = node("article");
+      post.append(node("small", date.format(new Date(item.updated))), node("p", item.body));
+      return post;
+    }));
+    $("newsDialog").showModal();
+    open.classList.remove("unread");
+    savePref(key, latest);
+  };
+}
+
+// Historical positions are read-only. Live clocks and socket updates keep running.
+let pastPly = null, timelineVersion = 0, pastLine = null;
+function syncTimeline() {
+  const end = state?.moves.length || 0;
+  const index = pastPly ?? end;
+  $("plyFirst").disabled = $("plyPrev").disabled = index === 0;
+  $("plyNext").disabled = $("plyLive").disabled = pastPly == null;
+  $("plyLabel").textContent = pastPly == null ? "" :
+    index + " / " + end + (state.seconds && !state.result ? " · " + tr("Часы идут") : "");
+}
+function closeTimeline() {
+  timelineVersion++;
+  pastPly = null;
+  $("pastBoard").hidden = true;
+  $("board").inert = false;
+  $("board").style.visibility = "";
+  syncTimeline();
+}
+async function viewPly(index) {
+  if (busy || drag || !wideDesk.matches || tab !== "game" || !state || index < 0) return;
+  const { id, moves } = state;
+  if (index >= moves.length) return closeTimeline();
+  const version = ++timelineVersion;
+  try {
+    if (pastLine?.id !== id || pastLine.count !== moves.length) {
+      const { Chess } = await import("./chess.js?v=3");
+      if (version !== timelineVersion || busy || drag || tab !== "game" || state.id !== id ||
+          state.moves.length !== moves.length) return;
+      const game = new Chess();
+      const frames = [{ fen: game.fen(), uci: "" }];
+      for (const san of moves) {
+        const m = game.move(san);
+        frames.push({ fen: game.fen(), uci: m.from + m.to });
+      }
+      pastLine = { id, count: moves.length, frames };
+    }
+    const frame = pastLine.frames[index];
+    staticBoard("pastBoard", frame.fen, frame.uci);
+    $("pastBoard").hidden = false;
+    $("board").inert = true;
+    $("board").style.visibility = "hidden";
+    pastPly = index;
+    syncTimeline();
+  } catch {
+    closeTimeline();
+    error(tr("Загрузи игру один раз с интернетом"));
+  }
+}
+
 function showOpening() {
   const s = account.opening;
   staticBoard(
@@ -333,7 +442,7 @@ function showOpening() {
     s.legal
   );
 }
-async function dashboard(restore = false) {
+async function dashboard() {
   if (!account) return;
   const version = ++homeVersion;
   homeFrom = "";
@@ -353,11 +462,14 @@ async function dashboard(restore = false) {
     node("strong", localizedName(account.name))
   );
   $("formLine").replaceChildren();
+  $("previewTitle").textContent = tr("Первый ход");
+  $("previewTip").textContent = tr("Сделай ход, чтобы выбрать соперника");
   $("leagueLink").replaceChildren(symbol("trophy"), tr("Лиги"));
   resume.hidden = true;
   try {
     const data = await api("dashboard");
     if (version !== homeVersion || tab !== "home") return;
+    showNews(data.news || []);
     info.append(node("small", tr("blitz") + " · " + data.rating));
     $("leagueLink").replaceChildren(
       symbol("trophy"),
@@ -366,20 +478,13 @@ async function dashboard(restore = false) {
     for (const result of data.recent) $("formLine").append(resultIcon(result));
     $("homeBoard").dataset.resume = data.active ? "yes" : "";
     if (data.active) {
-      if (restore && !busy && !data.active.waiting) {
-        const current = await api("room/" + data.active.id);
-        if (version !== homeVersion || tab !== "home" || busy) return;
-        if (!current.result) {
-          accept(current);
-          page("game");
-          return;
-        }
-      }
       const open = () =>
         action(async () => {
           accept(await api("room/" + data.active.id));
           page("game");
         });
+      $("previewTitle").textContent = tr("Продолжить партию");
+      $("previewTip").textContent = tr(modeText[data.active.mode] || "Chess");
       resume.hidden = false;
       resume.onclick = open;
       staticBoard("homeBoard", data.active.fen, data.active.last);

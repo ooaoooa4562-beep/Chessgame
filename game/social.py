@@ -1,4 +1,5 @@
 import uuid
+from broadcasts.models import Bulletin
 from django.db import transaction
 from django.db.models import Q, Count
 from django.http import JsonResponse
@@ -379,6 +380,11 @@ def dashboard(request):
     return JsonResponse(
         {
             "active": active,
+            "news": (
+                list(Bulletin.objects.filter(campaign__status__in=["queued", "done"])
+                     .order_by("-updated", "-pk").values("body", "updated")[:8])
+                if p.pk.startswith("tg:") else []
+            ),
             "rating": competition.rating_value(p.pk, "blitz"),
             "tier": tier,
             "recent": [

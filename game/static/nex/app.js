@@ -123,6 +123,7 @@ function page(next) {
   if (next !== "game") {
     cancelDrag(false);
     stopAnimation();
+    closeTimeline();
   }
   GameAudio.navigate(tab, next, state);
   tab = next;
@@ -191,6 +192,7 @@ function accept(s, verb = "") {
   state = s;
   received = Date.now();
   const delta = same ? s.moves.length - previous.moves.length : 0;
+  if (!same || delta || s.result !== previous?.result) closeTimeline();
   if (!same || delta || s.result) {
     // Keep a held piece through an opponent move if the exact piece is still there.
     if (drag && same && !s.result && parse(s.fen)[drag.sq] === drag.item?.p && drag.item) {
@@ -373,12 +375,14 @@ function markers(fen, last, interactive) {
     );
     el.classList.toggle("target", targets.has(sq));
     el.classList.toggle("capture", capture);
-    el.classList.toggle("checked", interactive && state.check && p === (state.turn === "white" ? "K" : "k"));
+    const inCheck = interactive && state.check && p === (state.turn === "white" ? "K" : "k");
+    el.classList.toggle("checked", inCheck);
     el.setAttribute("aria-pressed", String(interactive && selected === sq));
     el.setAttribute(
       "aria-label",
       sq +
         (p ? " " + (p === p.toUpperCase() ? tr("белый") : tr("чёрный")) + " " + names[p.toLowerCase()] : "") +
+        (inCheck ? tr(" · Шах") : "") +
         (capture ? tr(", можно взять") : targets.has(sq) ? tr(", доступный ход") : "")
     );
   }
@@ -486,6 +490,7 @@ function paint(fen, paths = [], last = "", interactive = true) {
     if (!existing) {
       item = { p, el: document.createElement("div"), anim: null, timer: null, x, y };
       item.el.className = "piece";
+      item.el.dataset.side = p === p.toUpperCase() ? "white" : "black";
       item.el.append(makePiece(p));
       pieceLayer.append(item.el);
     }
@@ -684,6 +689,8 @@ function render() {
     premove,
   ]);
   if (renderKey === uiKey) return;
+  // Rotate only the artwork. Drags and animations own the parent transform.
+  $("game").dataset.facing = state.mode === "local" ? (flipped ? "white" : "black") : "";
   drawBoard();
   renderKey = uiKey;
   playerCards();
@@ -721,6 +728,7 @@ function render() {
   if (moveListKey !== key) {
     moveListKey = key;
     moveList();
+    syncTimeline();
   }
   renderNegotiation();
   renderExtras();
@@ -728,6 +736,7 @@ function render() {
 function promotionButton(q, white, onClick) {
   const b = btn("", onClick);
   b.setAttribute("aria-label", names[q]);
+  $("promote").classList.remove("opposite");
   b.append(makePiece(white ? q.toUpperCase() : q));
   return b;
 }
@@ -749,6 +758,7 @@ function choose(sq) {
   if (options.length > 1) {
     const box = $("promotionOptions");
     box.replaceChildren();
+    $("promote").classList.toggle("opposite", $("game").dataset.facing === state.turn);
     for (const m of options) {
       const b = document.createElement("button");
       b.append(makePiece(state.turn === "white" ? m[4].toUpperCase() : m[4]));
@@ -845,7 +855,7 @@ function extract(value) {
   return value.match(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i)?.[0] || value.trim();
 }
 function join(value) {
-  action(async () => {
+  return action(async () => {
     const code = extract(value);
     if (!code) throw Error(tr("Неверный код комнаты"));
     accept(await api("join", { id: code }));
@@ -889,6 +899,7 @@ $("share").onclick = () => {
 $("flip").onclick = () => {
   cancelDrag(false);
   stopAnimation();
+  closeTimeline();
   flipped = !flipped;
   render();
 };
@@ -1221,6 +1232,11 @@ function savePref(key, value) {
 }
 function updatePrefs() {
   applyTheme();
+  for (const id of ["homeSound", "gameSound"]) {
+    $(id).replaceChildren(symbol(NexAudio.enabled ? "sound" : "mute", 19));
+    $(id).setAttribute("aria-pressed", String(NexAudio.enabled));
+    $(id).title = tr("Звук") + (id === "gameSound" ? " (M)" : "");
+  }
   document.body.classList.toggle("no-motion", pref("motion", "on") === "off");
   $("soundToggle").textContent = tr("Звук: ") + (NexAudio.enabled ? tr("вкл") : tr("выкл"));
   $("motionToggle").textContent = tr("Анимация: ") + (pref("motion", "on") === "on" ? tr("вкл") : tr("выкл"));
@@ -1959,8 +1975,10 @@ function staticBoard(id, fen, last = "", handler = null, selection = "", legal =
     pos = parse(fen);
   b.replaceChildren();
   const targets = legal.filter((m) => selection && m.startsWith(selection)).map((m) => m.slice(2, 4));
-  for (let r = 8; r >= 1; r--)
-    for (const file of "abcdefgh") {
+  const reverse = id === "pastBoard" && flipped;
+  for (let row = 0; row < 8; row++)
+    for (const file of reverse ? "hgfedcba" : "abcdefgh") {
+      const r = reverse ? row + 1 : 8 - row;
       const sq = file + r,
         p = pos[sq],
         el = node(
@@ -1981,6 +1999,7 @@ function staticBoard(id, fen, last = "", handler = null, selection = "", legal =
       }
       if (p) {
         const d = node("div", undefined, "piece");
+        d.dataset.side = p === p.toUpperCase() ? "white" : "black";
         d.append(makePiece(p));
         el.append(d);
       }
@@ -2124,6 +2143,7 @@ const preferenceRows = [
   ["low-time", "Предупреждение о времени", null, "on"],
 ];
 function applyNewPrefs() {
+  if (pastPly !== null) closeTimeline();
   for (const [key, label, cls, def] of preferenceRows)
     if (cls)
       document.body.classList.toggle(
@@ -2160,11 +2180,12 @@ $("languageSelect").onchange = () => {
   if (!["ru", "en", "uz"].includes(lang) || lang === locale) return;
   try {
     localStorage.setItem("nex-language", lang);
-    sessionStorage.setItem("nex-resume", JSON.stringify({ tab, id: state?.id || "" }));
+    sessionStorage.setItem("chess-language-return", JSON.stringify({ tab, id: tab === "game" ? state?.id : "", at: Date.now(), lang }));
   } catch (_) {}
   location.reload();
 };
 $("focusGame").onclick = () => {
+  closeTimeline();
   document.body.classList.toggle("focus-game");
   $("focusGame").setAttribute("aria-pressed", String(document.body.classList.contains("focus-game")));
   cancelDrag(false);
@@ -2766,6 +2787,8 @@ function localHome() {
   $("deviceOnly").disabled = true;
   $("welcome").replaceChildren(node("strong", tr("Нет сети")));
   $("joinOpen").hidden = true;
+  $("botOptions").hidden = true;
+  document.querySelector(".preview-pane").hidden = true;
   $("leagueLink").hidden = true;
   $("watchLink").hidden = true;
   for (const button of document.querySelectorAll("[data-mode]")) {
@@ -2808,8 +2831,13 @@ function localHome() {
     const code = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get("room");
     let resume = null;
     try {
-      resume = JSON.parse(sessionStorage.getItem("nex-resume") || "null");
+      const saved = sessionStorage.getItem("chess-language-return");
+      sessionStorage.removeItem("chess-language-return");
       sessionStorage.removeItem("nex-resume");
+      const from = JSON.parse(saved || "null");
+      // Only an immediate, intentional language switch can restore a game.
+      if (from?.lang === locale && Date.now() - from.at < 15000 &&
+          performance.getEntriesByType("navigation")[0]?.type === "reload") resume = from;
     } catch (_) {}
     if (resume) {
       if (resume.id) {
@@ -2824,10 +2852,12 @@ function localHome() {
             ? resume.tab
             : "home"
       );
-    } else if (code) {
+    } else if (code && performance.getEntriesByType("navigation")[0]?.type !== "reload") {
       GameAudio.invite();
-      join(code);
-    } else await dashboard(true);
+      // A direct invitation skips the lobby. Only load it if joining failed.
+      await join(code);
+      if (tab === "home") await dashboard();
+    } else await dashboard();
   } catch (e) {
     if (!navigator.onLine) {
       localHome();

@@ -1,20 +1,17 @@
 "use strict";
 // The cache contains a public shell, never personalized HTML, API data or Telegram initData.
-const CACHE = "chess-offline-v3.2.0";
+const CACHE = "chess-offline-v4.0.0";
 const root = "/static/nex/";
 const assets = [
   "/offline/",
-  ...["languages.js", "app.js", "pro.js", "studio.js", "pro.css"].map((k) => root + k + "?v=6"),
+  ...["languages.js", "app.js", "pro.js", "studio.js", "pro.css", "mark.svg", "icons.js",
+      "soundbank.js", "gambit.svg", "audio-engine.js"].map((k) => root + k + "?v=7"),
   ...[
-    "mark.svg",
     "board.css",
     "mixer.css",
-    "audio-engine.js",
     "audio-events.js",
-    "icons.js",
     "local.js",
     "chess.js",
-    "soundbank.js",
   ].map((k) => root + k + "?v=3"),
   ...["latin", "cyrillic"].map((k) => root + "fonts/manrope-" + k + "-wght-normal.woff2"),
 ];
@@ -22,7 +19,7 @@ self.addEventListener("install", (event) =>
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE);
-      await cache.addAll(assets.map((path) => new Request(path, { cache: "force-cache" })));
+      await cache.addAll(assets.map((path) => new Request(path, { cache: "reload" })));
       await self.skipWaiting();
     })()
   )

@@ -65,7 +65,7 @@ function syncHost() {
   } catch {}
 }
 const themes = {
-  green: ["Сосна", "#f3e8d0", "#719687"],
+  green: ["Сосна", "#f0ecd6", "#739571"],
   wood: ["Орех", "#f3dfba", "#aa7653"],
   blue: ["Фарфор", "#e1edf0", "#6686a1"],
   midnight: ["Полночь", "#b7c3d4", "#49566f"],
@@ -84,7 +84,7 @@ function applyTheme() {
   document.body.dataset.scheme = light ? "light" : "dark";
   $("themeToggle").replaceChildren(symbol(light ? "sun" : "moon", 18), tr(light ? "Светлая" : "Тёмная"));
   if (changed) {
-    const color = light ? "#f6f5ef" : "#161d1c";
+    const color = light ? "#f4f3ec" : "#191c1a";
     document.querySelector('meta[name="theme-color"]').content = color;
     try {
       tg?.setHeaderColor?.(color);
@@ -164,6 +164,7 @@ function initDifficulty(box) {
     summary.textContent = (demo ? tr("Режим автоигры") + " · " : "") + tr("До") + " " + limit + " " + tr("с на ход");
     if (!demo) {
       $("botSubtitle").textContent = "Stockfish · " + n;
+      $("strengthValue").textContent = n;
       $("unrealStart").hidden = n !== 101;
     }
     savePref(storageKey, String(n));
@@ -178,6 +179,7 @@ function initDifficulty(box) {
   update(Number(pref(storageKey, "10")));
 }
 function initStudio() {
+  setupDesk();
   const challenge = $("unrealStart");
   challenge.querySelector(".unreal-icon").append(symbol("chess", 29));
   challenge.onclick = () => start("bot", "", true);

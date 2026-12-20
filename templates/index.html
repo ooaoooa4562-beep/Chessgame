@@ -5,35 +5,36 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#f6f5ef">
     <meta name="description" content="Chess · Play, solve daily chess puzzles and review your games with Stockfish.">
-    <title>Chess 3.0 — The Redesign Update</title>
-    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=3">
+    <title>Chess</title>
+    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=7">
     <script>
       if (navigator.onLine && (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy)) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
     <link rel="stylesheet" href="/static/nex/board.css?v=3" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=6" />
-    <script defer src="/static/nex/icons.js?v=3"></script>
-    <script defer src="/static/nex/languages.js?v=6"></script>
-    <script defer src="/static/nex/pro.js?v=6"></script>
+    <link rel="stylesheet" href="/static/nex/pro.css?v=7" />
+    <script defer src="/static/nex/icons.js?v=7"></script>
+    <script defer src="/static/nex/languages.js?v=7"></script>
+    <script defer src="/static/nex/pro.js?v=7"></script>
     <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
-    <script defer src="/static/nex/soundbank.js?v=3"></script>
-    <script defer src="/static/nex/audio-engine.js?v=3"></script>
+    <script defer src="/static/nex/soundbank.js?v=7"></script>
+    <script defer src="/static/nex/audio-engine.js?v=7"></script>
     <script defer src="/static/nex/audio-events.js?v=3"></script>
-    <script defer src="/static/nex/studio.js?v=6"></script>
+    <script defer src="/static/nex/studio.js?v=7"></script>
     <script defer src="/static/nex/local.js?v=3"></script>
-    <script defer src="/static/nex/app.js?v=6"></script>
+    <script defer src="/static/nex/app.js?v=7"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
+      document.body.classList.toggle("desk", matchMedia("(min-width: 901px) and (min-height: 521px), (min-width: 901px) and (pointer: fine)").matches);
       try {
         document.body.classList.toggle("light-theme", (localStorage.getItem("theme") || window.Telegram?.WebApp?.colorScheme || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")) === "light");
       } catch {}
     </script>
     <header>
       <div class="bar">
-        <button id="brand"><img src="/static/nex/mark.svg?v=3" width="38" height="38" alt="">Chess</button>
+        <button id="brand"><img src="/static/nex/mark.svg?v=7" width="38" height="38" alt="">Chess</button>
         <nav aria-label="Навигация">
           <button data-tab="home" class="active">Играть</button>
           <button data-tab="learn">Задачи</button>
@@ -41,6 +42,7 @@
           <button data-tab="profile" id="openProfile">Профиль</button>
           <button id="settingsOpen">Настройки</button>
         </nav>
+        <button id="newsOpen" hidden aria-label="Новости Chess" aria-haspopup="dialog"><span>Новости Chess</span></button>
         <div id="welcome" class="identity"></div>
       </div>
     </header>
@@ -49,6 +51,11 @@
       <section id="home">
         <div class="home-grid">
           <div class="preview-pane">
+            <div class="board-caption">
+              <div><h2 id="previewTitle">Первый ход</h2><small id="previewTip">Сделай ход, чтобы выбрать соперника</small></div>
+              <button id="boardExpand" aria-controls="homeBoard" aria-expanded="false">Показать доску</button>
+              <button id="homeSound" class="square-button" aria-label="Звук"></button>
+            </div>
             <div id="homeBoard" aria-busy="true" class="board reviewboard" aria-label="Шахматная доска"></div>
             <div class="board-footer">
               <button id="leagueLink">Лиги</button>
@@ -60,15 +67,22 @@
             <button id="resumeGame" hidden>Продолжить партию</button>
             <button id="resumeDevice" hidden>Продолжить на устройстве</button>
             <div class="play-card">
-              <div class="play-title"><h1>Новая партия</h1><button id="joinOpen">Войти по коду</button></div>
+              <div class="play-title">
+                <div><h1>Новая партия</h1><button id="joinOpen">Войти по коду</button></div>
+                <img src="/static/nex/gambit.svg?v=7" width="220" height="132" alt="">
+              </div>
+              <div class="strip clock-title"><span id="pool"></span><label id="ratingOption" hidden><input id="rated" type="checkbox"> Рейтинговая</label></div>
               <div id="presets" aria-label="Контроль времени">
                 <button data-time="60" data-inc="0">1+0</button>
                 <button data-time="180" data-inc="2">3+2</button>
                 <button data-time="300" data-inc="0" aria-pressed="true">5+0</button>
                 <button data-time="600" data-inc="0">10+0</button>
+                <button class="wide-time" data-time="180" data-inc="0">3+0</button>
+                <button class="wide-time" data-time="300" data-inc="3">5+3</button>
+                <button class="wide-time" data-time="900" data-inc="10">15+10</button>
+                <button class="wide-time" data-time="0" data-inc="0" aria-label="Без времени">∞</button>
                 <button id="moreTime" aria-label="Настроить часы"></button>
               </div>
-              <div class="strip clock-title"><span id="pool"></span><label id="ratingOption" hidden><input id="rated" type="checkbox"> Рейтинговая</label></div>
               <details class="advanced">
                 <summary>Настроить часы</summary>
               <div class="panel">
@@ -108,7 +122,10 @@
                   <span class="symbol"></span><strong>На двоих</strong><span>Одно устройство</span>
                 </button>
               </div>
-              {% include "difficulty.html" with picker="level" %}
+              <details id="botOptions">
+                <summary><span>Настройки компьютера</span><b id="strengthValue"></b></summary>
+                {% include "difficulty.html" with picker="level" %}
+              </details>
               <label class="device-choice"><input type="checkbox" id="deviceOnly"> На двоих без интернета</label>
             </div>
           </div>
@@ -117,6 +134,7 @@
       <section id="game" hidden>
         <div class="game-tools">
           <button id="leave">Главная</button><small id="connectionLabel" role="status"></small>
+          <button id="gameSound" class="square-button" aria-label="Звук"></button>
           <button id="flip">Перевернуть доску</button>
           <button id="focusGame">Режим фокуса</button>
           <button id="gameFullscreen">На весь экран</button>
@@ -126,7 +144,10 @@
             <div class="player">
               <strong id="topName"></strong><span class="clock" id="topClock">--:--</span>
             </div>
-            <div class="board" id="board" aria-label="Шахматная доска"></div>
+            <div class="board-stage">
+              <div class="board" id="board" aria-label="Шахматная доска"></div>
+              <div id="pastBoard" class="board reviewboard" hidden aria-label="Просмотр позиции"></div>
+            </div>
             <div class="player">
               <strong id="bottomName"></strong><span class="clock" id="bottomClock">--:--</span>
             </div>
@@ -153,8 +174,14 @@
               </div>
             </div>
             <div class="panel" id="movePanel">
-              <h3>Ходы</h3>
+              <div class="strip"><h3>Ходы</h3><small id="plyLabel" role="status"></small></div>
               <div id="moves" class="moves"></div>
+              <div class="timeline">
+                <button id="plyFirst" aria-label="Старт"></button>
+                <button id="plyPrev" aria-label="Назад"></button>
+                <button id="plyNext" aria-label="Вперёд"></button>
+                <button id="plyLive">К партии</button>
+              </div>
             </div>
             <div id="watchConsent" class="panel" hidden>
               <label
@@ -274,28 +301,36 @@
           <h3>Обзор партии</h3>
           <button id="reviewX">Закрыть</button>
         </div>
-        <div id="reviewBoard" class="board reviewboard"></div>
-        <div id="reviewLabel"></div>
-        <div class="row">
-          <button id="reviewPrev">←</button><button id="reviewNext">→</button
-          ><button id="reviewAuto">Воспроизвести</button>
-        </div>
-        <div class="panel">
-          <h3>Анализ Stockfish</h3>
-          <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
-          <button id="compareMove" hidden>Сравнить ходы</button>
-          <div class="row"><button id="analyzeMove">Анализировать ход</button><button id="deepAnalyze">Глубокий анализ</button></div>
-          <div id="analysisChart"></div>
-          <button id="retryError" hidden>Исправить ошибку</button>
-          <div id="retryArea" hidden>
-            <div id="retryBoard" class="board reviewboard"></div>
-            <p id="retryMessage" role="status"></p>
-            <button id="closeRetry">Вернуться к анализу</button>
+        <div class="review-playback">
+          <div id="reviewBoard" class="board reviewboard"></div>
+          <div id="reviewLabel"></div>
+          <div class="row">
+            <button id="reviewPrev">←</button><button id="reviewNext">→</button
+            ><button id="reviewAuto">Воспроизвести</button>
           </div>
         </div>
-        <textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea
-        ><button id="copyPgn">Копировать PGN</button><button id="downloadPgn">Скачать PGN</button
-        ><button id="copyFen">Копировать FEN</button>
+        <div class="review-notes">
+          <div class="panel">
+            <h3>Анализ Stockfish</h3>
+            <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
+            <button id="compareMove" hidden>Сравнить ходы</button>
+            <div class="row"><button id="analyzeMove">Анализировать ход</button><button id="deepAnalyze">Глубокий анализ</button></div>
+            <div id="analysisChart"></div>
+            <button id="retryError" hidden>Исправить ошибку</button>
+            <div id="retryArea" hidden>
+              <div id="retryBoard" class="board reviewboard"></div>
+              <p id="retryMessage" role="status"></p>
+              <button id="closeRetry">Вернуться к анализу</button>
+            </div>
+          </div>
+          <textarea id="pgnText" class="pgn" readonly aria-label="PGN"></textarea
+          ><button id="copyPgn">Копировать PGN</button><button id="downloadPgn">Скачать PGN</button
+          ><button id="copyFen">Копировать FEN</button>
+        </div>
+      </dialog>
+      <dialog id="newsDialog" aria-labelledby="newsTitle">
+        <div class="strip"><h2 id="newsTitle">Новости Chess</h2><form method="dialog"><button id="newsClose" aria-label="Закрыть"></button></form></div>
+        <div id="bulletins"></div>
       </dialog>
       <dialog id="settingsDialog">
         <h3>Настройки интерфейса</h3>

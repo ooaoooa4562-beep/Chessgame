@@ -42,7 +42,7 @@ class TelegramError(Exception):
 def bot(method, **data):
     token = os.getenv("BOT_TOKEN", "").strip()
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
-        raise TelegramError("BOT_TOKEN missing or malformed")
+        raise TelegramError("BOT_TOKEN missing or malformed", reason="configuration")
     try:
         req = Request(
             "https://api.telegram.org/bot" + token + "/" + method,
@@ -91,7 +91,10 @@ def bot(method, **data):
         raise TelegramError(method + ": network timeout") from None
     except URLError as exc:
         kind = type(exc.reason).__name__
-        raise TelegramError(method + ": network " + kind) from None
+        # These failures happen before the request reaches Telegram. Read
+        # timeouts and connection resets may instead follow a successful post.
+        reason = "connect" if isinstance(exc.reason, (socket.gaierror, ConnectionRefusedError)) else ""
+        raise TelegramError(method + ": network " + kind, reason=reason) from None
     except (ValueError, OSError):
         raise TelegramError(method + ": transport error") from None
 

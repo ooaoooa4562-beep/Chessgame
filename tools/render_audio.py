@@ -85,24 +85,28 @@ def felt(length, pitch):
     )
 
 
-WOOD = [862, 651, 771, 519, 590, 452]
+WOOD = [975, 716, 828, 553, 644, 492]
 
 
 def set_down(y, k, at=0, level=1):
+    """Short boxwood strike and a much lower, damped board resonance."""
+    t = seconds(0.16)
     pitch = WOOD[k]
-    # A padded base compresses before the board resonates. A low, later
-    # reflection ties different pieces to the same tabletop.
-    mix(y, at, felt(0.042, 320 + k * 18), 0.23 * level)
-    mix(y, at + 0.003, impact(pitch, 0.78 + k * 0.035, 0.94 + k * 0.06), level)
-    mix(y, at + 0.010, impact(233, 0.21, 1.3), level * 0.24)
-    mix(
-        y,
-        at + [0.008, 0.021, 0.012, 0.006, 0.016, 0.026][k],
-        impact(pitch * 0.85, 0.36, 0.65),
-        level * (0.25 + 0.03 * k),
-    )
-    if k in (1, 4, 5):
-        mix(y, at + 0.038, impact(pitch * 1.62, 0.65, 0.6), level * 0.15)
+    transient = noise(t, 1620, 7400) * np.exp(-t / 0.00165)
+    body = transient * 0.24
+    for hz, gain, tail in (
+        (235, 0.32, 0.019),
+        (365, 0.41, 0.024),
+        (pitch, 0.72, 0.012),
+        (pitch * 1.88, 0.33, 0.009),
+        (pitch * 3.18, 0.22, 0.005),
+    ):
+        # The pitch settles as the felt compresses.
+        phase = TAU * hz * (t + 0.00019 * (1 - np.exp(-t / 0.002)))
+        body += gain * np.sin(phase) * np.exp(-t / tail)
+    mix(y, at, body * (1 - np.exp(-t / 0.00018)), level)
+    mix(y, at + 0.004, felt(0.029, 410), level * 0.23)
+    mix(y, at + 0.012 + k * 0.002, impact(pitch * 0.7, 0.42, 0.42), level * 0.21)
 
 
 def latch(y, at, pitch=2700, power=1):
@@ -197,10 +201,10 @@ def air(y, start, duration, up, level):
 CUES = {
     19: ("harp", 0.062, [64, 71, 76, 80, 83]),
     20: ("marimba", 0.088, [49, 43]),
-    21: ("marimba", 0.089, [67, 74]),
-    22: ("felt", 0.083, [62, 69, 74]),
-    23: ("harp", 0.082, [57, 64, 72]),
-    24: ("felt", 0.135, [50, 57, 62, 65]),
+    21: ("glass", 0.068, [74, 81]),
+    22: ("glass", 0.062, [69, 76, 81]),
+    23: ("harp", 0.058, [62, 74, 81]),
+    24: ("harp", 0.114, [50, 57, 66, 69, 74]),
     25: ("felt", 0.178, [67, 61, 62]),
     26: ("felt", 0.14, [72, 67, 64, 60]),
     27: ("harp", 0.115, [60, 67, 72, 76]),
@@ -281,15 +285,16 @@ def effect(n):
         set_down(y, 1, 0.096, 0.63)
     elif 11 <= n <= 16:
         k = (n - 11) % 5
-        mix(y, 0, impact(WOOD[k] * 1.58, 1.12, 0.69))
-        mix(y, 0.023 + 0.003 * k, impact(WOOD[k], 0.89, 0.63), 0.54)
-        set_down(y, 5 - k, 0.081 + k * 0.006, 0.83)
+        # A sharp piece-on-piece click, then a separate, heavier landing.
+        latch(y, 0, WOOD[k] * 2.15, 0.86)
+        mix(y, 0.008, impact(WOOD[k], 1.07, 0.51), 0.55)
+        set_down(y, 5 - k, 0.064 + k * 0.005, 1.15)
         if n == 16:
-            mix(y, 0.084, felt(0.13, 710))
-            mix(y, 0.165, impact(1150, 1.31, 0.61), 0.6)
+            mix(y, 0.036, felt(0.105, 580), 1.25)
+            latch(y, 0.125, 1670, 0.54)
     elif n in (17, 18):
         set_down(y, 5)
-        set_down(y, 3, 0.129 if n == 17 else 0.21, 0.91)
+        set_down(y, 3, 0.103 if n == 17 else 0.162, 0.91)
         if n == 18:
             mix(y, 0.055, felt(0.115, 685), 1.3)
     elif n in (41, 42, 66, 67, 68, 69):
@@ -298,8 +303,8 @@ def effect(n):
             latch(y, 0.039, 4210, 0.74)
             mix(y, 0.014, impact(460, 0.3), 0.33)
         elif n == 42:
-            latch(y, 0, 2190)
-            latch(y, 0.024, 1280, 0.34)
+            latch(y, 0, 1470)
+            latch(y, 0.012, 910, 0.28)
         elif n == 66:
             mix(y, 0, impact(1340, 0.24, 0.43))
             latch(y, 0.008, 2130, 0.24)
@@ -354,6 +359,12 @@ def effect(n):
     level = 0.39 if n < 19 else 0.24
     if n in (7, 8, 9, 42, 49, 66, 67, 68, 69, 78):
         level = 0.135
+    if n <= 6 or 11 <= n <= 18:
+        level = 0.53
+    elif 21 <= n <= 24:
+        level = 0.32
+    elif n == 42:
+        level = 0.075
     return (y / np.max(abs(y)) * level)[:, None]
 
 

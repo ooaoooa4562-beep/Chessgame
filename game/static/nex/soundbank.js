@@ -142,7 +142,7 @@ const NEX_BANK = (() => {
       section: sections[id] && label(sections[id]),
       group,
       priority,
-      url: "/static/nex/audio/" + String(id).padStart(3, "0") + ".mp3?v=3",
+      url: "/static/nex/audio/" + String(id).padStart(3, "0") + ".mp3?v=" + (id <= 24 || id === 42 ? 4 : 3),
     };
   });
   return { label, cues };

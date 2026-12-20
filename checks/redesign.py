@@ -51,8 +51,11 @@ def themes(s):
         p.fill("#customTime", "4")
         p.fill("#increment", "3")
         label = "Grossmeyster" if lang == "uz" else "GrandMaster"
+        if not p.is_visible("#level"):
+            p.click("#botOptions summary")
         for menu in ("#level", "#autoLevel"):
-            assert p.locator(f'{menu} option[value="90"]').inner_text() == f"90 · {label}"
+            option = p.locator(f'{menu} option[value="90"]')
+            assert option.text_content() == f"90 · {label}", (lang, menu, option.text_content())
         p.select_option("#level", "90")
         assert p.locator("#levelRange").input_value() == "90"
         p.locator("#levelRange").press("ArrowRight")
@@ -87,7 +90,8 @@ StringJS = r"""document.body.innerText.split('\n').filter(x=>x.trim()!=='Рус�
 def unreal(s):
     p = s.page(width=360, height=740, touch=True)
     assert not p.is_visible("#unrealStart")
-    p.click('[data-time="180"]')
+    p.locator('[data-time="180"][data-inc="2"]').click()
+    p.click("#botOptions summary")
     p.select_option("#level", "100")
     assert not p.is_visible("#unrealStart")
     p.click('[data-picker="level"] .bonus-level')

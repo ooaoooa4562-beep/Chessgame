@@ -5,7 +5,7 @@ from django.utils import timezone
 from game.admin_access import OWNER
 from game.models import Profile
 from game.telegram_bot import process, TelegramError, webhook_secret
-from .models import Campaign, Subscriber, Delivery, WorkerState
+from .models import Bulletin, Campaign, Subscriber, Delivery, WorkerState
 from .service import step, send_report
 
 OWNER_ID = int(OWNER[3:])
@@ -37,6 +37,66 @@ class BroadcastTests(TestCase):
 
     def due(self):
         WorkerState.objects.filter(pk=1).update(next_at=timezone.now() - timedelta(seconds=1))
+
+    def test_only_confirmed_posts_enter_player_news(self):
+        from game.test_professional import telegram
+
+        telegram(self.client, 4242)
+        guest = Client()
+        guest.post("/api/auth", {}, content_type="application/json")
+        msg(4242, "/unsubscribe")
+        c = self.draft("<b>First</b>")
+        self.assertIn("новостях игры", self.mock.call_args.kwargs["text"])
+        self.assertEqual(self.client.get("/api/dashboard").json()["news"], [])
+        self.confirm(c)
+        self.confirm(c)
+        self.assertEqual(Bulletin.objects.count(), 1)
+        self.assertFalse(Delivery.objects.filter(subscriber_id=4242).exists())
+        self.assertEqual(guest.get("/api/dashboard").json()["news"], [])
+        item = self.client.get("/api/dashboard").json()["news"][0]
+        self.assertEqual(set(item), {"body", "updated"})
+        self.assertEqual(item["body"], "<b>First</b>")
+        msg(OWNER_ID, "/cancelbroadcast", number=4)
+        self.assertFalse(Bulletin.objects.exists())
+
+    def test_news_edits_and_deletes_work_even_without_telegram_ids(self):
+        self.mock.return_value = {}
+        c = self.draft()
+        self.confirm(c)
+        step()
+        self.assertIsNone(c.delivery_set.get().message_id)
+        msg(OWNER_ID, "/broadcastedit", number=2)
+        msg(OWNER_ID, "New text", number=3)
+        self.assertEqual(Bulletin.objects.get().body, "Update 3.1")
+        self.confirm(Campaign.objects.get(kind="edit"))
+        self.assertEqual(Bulletin.objects.get().body, "New text")
+        msg(OWNER_ID, "/broadcastdelete", number=4)
+        self.confirm(Campaign.objects.get(kind="delete"))
+        self.assertFalse(Bulletin.objects.exists())
+
+    def test_retry_only_when_request_was_not_delivered(self):
+        c = self.draft()
+        self.confirm(c)
+        for exc in (TelegramError("DNS", reason="connect"), TelegramError("HTTP 401", 401)):
+            self.mock.side_effect = exc
+            self.assertTrue(step())
+            self.assertFalse(step())
+            self.assertEqual(c.delivery_set.get().status, "pending")
+            self.due()
+        self.mock.side_effect = None
+        self.mock.reset_mock()
+        self.assertTrue(step())
+        self.mock.assert_called_once_with("sendMessage", chat_id=OWNER_ID, text="Update 3.1")
+        self.assertEqual(c.delivery_set.get().failure, "")
+        self.due()
+        self.mock.side_effect = TelegramError("DNS", reason="connect")
+        self.assertTrue(send_report())
+        self.due()
+        self.mock.side_effect = None
+        self.mock.reset_mock()
+        self.assertTrue(send_report())
+        self.assertEqual(self.mock.call_count, 1)
+        self.assertIn(str(c.pk), self.mock.call_args.kwargs["text"])
 
     def test_owner_and_confirmation(self):
         msg(42, "/broadcast illegal")
@@ -216,6 +276,8 @@ class BroadcastTests(TestCase):
 
     def test_old_message_without_id_and_cancel(self):
         original = self.completed()
+        # A pre-feed post has neither a stored Telegram ID nor an in-app entry.
+        Bulletin.objects.filter(campaign=original).delete()
         original.delivery_set.update(message_id=None)
         msg(OWNER_ID, "/broadcastdelete", number=2)
         self.assertEqual(Campaign.objects.count(), 1)

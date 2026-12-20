@@ -326,8 +326,8 @@ const NexAudio = (() => {
       audioStatus();
       if (!native && !primed) {
         primed = true;
-        // Two requests at a time, prioritising the board over library sounds.
-        const warm = navigator.connection?.saveData ? [1, 7, 11] : [1, 7, 11, 2, 42, 21, 9, 3, 4, 5, 6];
+        // Warm the first move and contact before loading less frequent cues.
+        const warm = navigator.connection?.saveData ? [1, 7, 11] : [1, 7, 11, 2, 21, 3, 4, 5, 6, 42, 9];
         const worker = async () => {
           while (warm.length && canPlay()) {
             const id = warm.shift();
@@ -350,7 +350,11 @@ const NexAudio = (() => {
     }
   }
   async function decode(id, signal) {
-    const response = await fetch(cues[id - 1].url, { cache: "force-cache", signal });
+    const response = await fetch(cues[id - 1].url, {
+      cache: "force-cache",
+      priority: id > 90 ? "low" : id <= 6 || id === 11 || id === 21 ? "high" : "auto",
+      signal,
+    });
     if (!response.ok) throw Error("Audio HTTP " + response.status);
     const bytes = await response.arrayBuffer();
     return new Promise((resolve, reject) => ctx.decodeAudioData(bytes, resolve, reject));
@@ -445,10 +449,10 @@ const NexAudio = (() => {
       serial = epoch;
     if (!canPlay() || !levels[cue.group] || (!audition && demo)) return;
     try {
-      const buffer = await load(id);
+      const buffer = await load(id); // Reuse the first-gesture preload, including for the sound test.
       if (!canPlay() || serial !== epoch || !levels[cue.group] || (audition ? demo !== id : demo)) return;
       if (!audition) {
-        if (performance.now() - now > (cue.priority >= 3 ? 3500 : 1600)) return;
+        if (!(testing && id === 1) && performance.now() - now > (cue.priority >= 3 ? 3500 : 1600)) return;
         if (active.size >= 5) {
           const low = [...active].sort((a, b) => a.priority - b.priority)[0];
           if (low.priority > cue.priority) return;
@@ -766,9 +770,9 @@ const NexAudio = (() => {
       el("audioQuickStatus").textContent = label(
         "Воспроизведение не началось|Playback did not start|Ijro boshlanmadi"
       );
-    }, 3000);
+    }, 4500);
     endPreview();
-    if (!canPlay()) await unlock();
+    if (!canPlay()) await (unlocking || unlock());
     if (native) nativeEffect(1);
     else effect(1);
   };
