@@ -24,6 +24,7 @@
     <script defer src="/static/nex/studio.js?v=7"></script>
     <script defer src="/static/nex/local.js?v=3"></script>
     <script defer src="/static/nex/app.js?v=7"></script>
+    <script defer src="/static/nex/voice.js?v=1"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -341,6 +342,13 @@
             <option value="uz">O‘zbekcha</option></select
           ><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button>
           <button id="motionToggle">Анимация</button><button id="fullScreen">На весь экран</button>
+        <button
+    id="voiceToggle"
+    type="button"
+    aria-pressed="false"
+>
+    Голосовое сопровождение
+</button>
         </div>
         <h3>Доска</h3>
         <div id="boardTheme" role="group" aria-label="Доска"></div>

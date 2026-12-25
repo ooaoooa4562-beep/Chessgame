@@ -297,3 +297,17 @@ nav button {
 .no-check.no-last #board .sq.dark.checked:not(.selected) {
   background: var(--dark);
 }
+#voiceToggle {
+    transition: all 0.2s ease;
+}
+
+#voiceToggle.voice-active {
+    background: #648b43;
+    color: #ffffff;
+    border-color: #83ae5b;
+    box-shadow: 0 0 12px rgba(100, 139, 67, 0.25);
+}
+
+#voiceToggle:active {
+    transform: scale(0.96);
+}

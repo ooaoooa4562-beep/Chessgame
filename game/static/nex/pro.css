@@ -24,13 +24,13 @@
 }
 body {
   color-scheme: dark;
-  --bg: #191c1a;
-  --surface: #222723;
-  --panel: #252a26;
-  --control: #313732;
+  --bg: #043314;
+  --surface: #05330e;
+  --panel: #1c3521;
+  --control: #6eeb83;
   --text: #f6f6ee;
   --muted: #b2bbb0;
-  --line: #373f38;
+  --line: #364438;
   --accent: #bce67c;
   --wash: #34442d;
   --solid: #bce67c;
@@ -38,7 +38,7 @@ body {
   --ink: #193521;
   --gold: #edbe79;
   --blue: #8bc4ea;
-  --red: #ff9188;
+  --red: #830f04;
   --light: #f0ecd6;
   --dark: #739571;
   margin: 0;
