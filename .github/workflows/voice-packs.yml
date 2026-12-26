@@ -1,0 +1,66 @@
+name: Chess voice packs
+on:
+  push:
+    branches: ["build/voice-packs-90d755e"]
+    paths: [".github/workflows/voice-packs.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chess-voice-packs
+  cancel-in-progress: false
+
+jobs:
+  voice:
+    if: github.repository == 'ooaoooa4562-beep/Chessgame' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        language: [ru, en, uz]
+        gender: [m, f]
+    name: Generate ${{ matrix.language }}-${{ matrix.gender }}
+    env:
+      LANG_CODE: ${{ matrix.language }}
+      GENDER: ${{ matrix.gender }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Prepare audio tools
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-voice.txt imageio-ffmpeg==0.8.2
+          python generate_voices.py --check-tools
+      - name: Synthesize and validate audio
+        timeout-minutes: 335
+        run: |
+          python generate_voices.py --language "$LANG_CODE" --voice "$GENDER"
+          python generate_voices.py --language "$LANG_CODE" --voice "$GENDER" --verify
+      - name: Save verified game files
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: chess-${{ matrix.language }}-${{ matrix.gender }}
+          path: |
+            game/static/nex/audio/voice/${{ matrix.language }}-${{ matrix.gender }}.json
+            game/static/nex/audio/voice/packs/*.bin
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Preserve completed clips if interrupted
+        if: failure() && hashFiles('.voice-build/progress.json') != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: partial-${{ matrix.language }}-${{ matrix.gender }}
+          include-hidden-files: true
+          path: |
+            .voice-build/progress.json
+            .voice-build/${{ matrix.language }}-${{ matrix.gender }}/*.mp3
+          retention-days: 7
+          compression-level: 0
