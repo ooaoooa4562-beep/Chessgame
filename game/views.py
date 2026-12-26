@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, time, uuid, threading, atexit, secrets
+import os, json, hmac, hashlib, time, uuid, secrets
 from functools import lru_cache
 from urllib.parse import parse_qsl, urlsplit
 from . import results
@@ -12,40 +12,17 @@ from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST, require_GET
 from .models import Room, Profile
-from . import competition, bot_strategy, difficulty, enormous
+from . import competition, bot_strategy, difficulty, enormous, vektor
 from .realtime import notify
 from .admin_access import is_owner, blocked, switch_enabled
 
+# Map pre-slider room IDs to the same labels on the new scale.
 BOT_LEVELS = {
-    1: ("Новичок", 1, 0.08, None),
-    3: ("Любитель", 3, 0.12, None),
-    5: ("Средний", 5, 0.18, None),
-    8: ("Опытный", 8, 0.25, None),
-    12: ("Эксперт", 12, 0.40, None),
-    18: ("Мастер", 18, 0.65, None),
-    19: ("Кошмар", 19, 1.1, 18),
-    20: ("Непредсказуемый", 20, 1.8, 22),
-    21: ("Невозможный", 20, 3.0, None),
-    22: ("GrandMaster", 20, 5.0, None),
+    old: difficulty.PROFILES[new]
+    for old, new in zip(
+        (1, 3, 5, 8, 12, 18, 19, 20, 21, 22), (1, 10, 20, 30, 40, 50, 60, 70, 80, 90)
+    )
 }
-
-_bot_lock = threading.RLock()
-_bot_idle = None
-_bot_engine = None
-
-
-def close_bot():
-    global _bot_engine, _bot_idle
-    with _bot_lock:
-        if _bot_idle:
-            _bot_idle.cancel()
-            _bot_idle = None
-        if _bot_engine is not None:
-            _bot_engine.close()
-            _bot_engine = None
-
-
-atexit.register(close_bot)
 
 
 def requested_level(data, *, allow_unreal=False):
@@ -60,100 +37,32 @@ def bot_profile(level):
     return difficulty.PROFILES[n] if n else BOT_LEVELS[level]
 
 
-def _open_engine():
-    engine = chess.engine.SimpleEngine.popen_uci(
-        os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
-    )
-    try:
-        difficulty.configure_engine(engine)
-        return engine
-    except Exception:
-        engine.close()
-        raise
-
-
-def _enormous_reply(engine, room, board, budget):
-    if room.seconds:
-        left = clock(room, board, timezone.now())[0 if board.turn else 1]
-        if left <= 0:
-            return None
-        budget = difficulty.budget_for(budget, left, room.increment, board)
-    return enormous.search(engine, board, budget, str(room.pk))
+def bot_name(level):
+    label, strength, _, _ = bot_profile(level)
+    return label if strength == enormous.LEVEL else "Vektor · " + label
 
 
 def engine_reply(r, b, level=None, max_budget=None):
-    global _bot_engine, _bot_idle
     level = r.level if level is None else level
-    strength = difficulty.number(level)
-    _, skill, budget, depth = bot_profile(level)
-    if strength and strength >= 50:
-        if r.seconds and clock(r, b, timezone.now())[0 if b.turn else 1] <= 0:
+    _, strength, budget, depth = bot_profile(level)
+    if r.seconds:
+        remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
+        if remaining <= 0:
             return None
-        move = enormous.shortcut(b) if strength == enormous.LEVEL else difficulty.opening(b)
-        if move:
-            return move
+        budget = difficulty.budget_for(budget, remaining, r.increment, b)
     if max_budget is not None:
         budget = min(budget, max_budget)
-    # A long NEXUS search should not stall a blitz game. Borrow the existing
-    # analysis slot only on contention, never running a third engine.
-    acquired = _bot_lock.acquire(blocking=False)
-    if not acquired and strength == enormous.LEVEL:
-        from .analysis import ENGINE_SLOT
-
-        # If both are busy, check both slots again instead of joining the
-        # long search queue after missing a short analysis by a few ms.
-        for _ in range(10):
-            if ENGINE_SLOT.acquire(timeout=0.1):
-                try:
-                    with _open_engine() as spare:
-                        return _enormous_reply(spare, r, b, budget)
-                finally:
-                    ENGINE_SLOT.release()
-            acquired = _bot_lock.acquire(timeout=0.1)
-            if acquired:
-                break
-    # Keep time for the HTTP response even when another game owns the engine.
-    deadline = time.monotonic() + 23
-    if not acquired and not _bot_lock.acquire(timeout=19):
-        raise TimeoutError("Engine busy")
-    try:
-        try:
-            if _bot_engine is None:
-                _bot_engine = _open_engine()
-            if strength == enormous.LEVEL:
-                return _enormous_reply(_bot_engine, r, b, budget)
-            budget = min(budget, max(0.02, deadline - time.monotonic()))
-            if r.seconds:
-                remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
-                if remaining <= 0:
-                    return None
-                if strength:
-                    budget = difficulty.budget_for(budget, remaining, r.increment, b)
-                else:
-                    budget = min(budget, max(0.02, remaining / 1000 - 0.08))
-            return bot_strategy.select_move(
-                _bot_engine, b, level, skill, budget, depth, str(r.pk)
-            )
-        except (OSError, chess.engine.EngineError, TimeoutError):
-            close_bot()
-            raise
-        finally:
-            # python-chess runs a non-daemon thread. Release it on idle, even
-            # when no further requests arrive after the last move.
-            if _bot_engine is not None:
-                if _bot_idle:
-                    _bot_idle.cancel()
-
-                def release():
-                    with _bot_lock:
-                        if _bot_idle is threading.current_thread():
-                            close_bot()
-
-                _bot_idle = threading.Timer(10, release)
-                _bot_idle.daemon = True
-                _bot_idle.start()
-    finally:
-        _bot_lock.release()
+    if strength >= 50:
+        move = (
+            enormous.shortcut(b)
+            if strength == enormous.LEVEL
+            else difficulty.opening(b)
+        )
+        if move:
+            return move
+    return vektor.play(
+        b, strength, budget, depth, legacy=level if level in BOT_LEVELS else None
+    )
 
 
 def err(message, status=400):
@@ -627,7 +536,7 @@ def new(request):
             white=uid,
             white_name=name,
             black="engine" if mode == "bot" else uid if mode == "local" else "",
-            black_name=("Enormous" if unreal else "Stockfish · " + bot_profile(level)[0])
+            black_name=bot_name(level)
             if mode == "bot"
             else "Чёрные"
             if mode == "local"
@@ -652,7 +561,7 @@ def new(request):
                 bot_opening(r)
             except (OSError, chess.engine.EngineError, TimeoutError):
                 transaction.set_rollback(True)
-                return err("Stockfish недоступен", 503)
+                return err("Vektor недоступен", 503)
         return JsonResponse(payload(r, uid))
 
 
@@ -758,7 +667,7 @@ def move(request, code):
                     finish_move(r, b, reply, timezone.now())
             except (OSError, chess.engine.EngineError, TimeoutError):
                 transaction.set_rollback(True)
-                return err("Stockfish недоступен", 503)
+                return err("Vektor недоступен", 503)
         r.save()
         notify(r.pk)
         return JsonResponse(payload(r, uid))

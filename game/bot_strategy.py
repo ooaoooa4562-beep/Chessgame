@@ -1,4 +1,4 @@
-"""NEX strategic move selector. Stockfish supplies tactical search scores.
+"""NEX strategic move selector. Vektor supplies tactical search scores.
 
 The positional layer never invents moves: only legal engine candidates qualify.
 It is deterministic for a given position and evaluated candidate list.
@@ -251,38 +251,8 @@ def choose_candidate(board, infos, level):
     )
 
 
-def select_move(engine, board, level, skill, budget, depth, game):
-    import chess.engine
-
-    if level not in PROFILES or budget < 0.055:
-        engine.configure({"Skill Level": skill})
-        return engine.play(
-            board, chess.engine.Limit(time=budget, depth=depth), game=game
-        ).move
-    count, cap, _ = PROFILES[level]
-    engine.configure({"Skill Level": 20})
-    infos = engine.analyse(
-        board,
-        chess.engine.Limit(time=budget, depth=cap),
-        multipv=min(count, board.legal_moves.count()),
-        game=game,
-    )
-    if isinstance(infos, dict):
-        infos = [infos]
-    choice = choose_candidate(board, infos, level)
-    if choice is not None:
-        return choice
-    # An incomplete analysis can omit scores; a legal PV is still usable.
-    for info in infos:
-        pv = info.get("pv", [])
-        if pv and pv[0] in board.legal_moves:
-            return pv[0]
-    engine.configure({"Skill Level": skill})
-    return engine.play(board, chess.engine.Limit(time=0.02), game=game).move
-
-
 def last_move_goal(board):
-    """Describe observed effect, not a claim about Stockfish's private reasoning."""
+    """Describe the observed effect of the move."""
     if not board.move_stack:
         return ""
     before = board.copy(stack=True)

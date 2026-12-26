@@ -401,7 +401,7 @@ def catalog(request):
     status.update(
         dict(AdminSwitch.objects.filter(key__in=status).values_list("key", "enabled"))
     )
-    import os
+    from .vektor import WEIGHTS
     from django.conf import settings
     from django.db.models import Count, Sum
 
@@ -423,9 +423,7 @@ def catalog(request):
             "system": {
                 "version": "3.0.0",
                 "database": connection.vendor,
-                "engine": os.access(
-                    os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), os.X_OK
-                ),
+                "engine": bool(WEIGHTS),
                 "channel": "Redis"
                 if "redis" in settings.CHANNEL_LAYERS["default"]["BACKEND"]
                 else "ASGI",
@@ -685,7 +683,7 @@ def auto_start(request):
     from .admin_access import switch_enabled
 
     data = body(request)
-    level = requested_level(data)
+    level = requested_level(data, allow_unreal=True)
     if level is None:
         return JsonResponse({"error": "Invalid level"}, status=400)
     if not switch_enabled("bot"):
@@ -732,7 +730,7 @@ def auto_step(request, code):
     from .admin_access import switch_enabled
 
     data = body(request)
-    level = requested_level(data)
+    level = requested_level(data, allow_unreal=True)
     ply = data.get("ply")
     if level is None or type(ply) is not int:
         return JsonResponse({"error": "Invalid input"}, status=400)
@@ -775,9 +773,9 @@ def auto_step(request, code):
                 r, b, level=level if b.turn else r.level, max_budget=DEMO_LIMIT
             )
         except (OSError, chess.engine.EngineError, TimeoutError):
-            return JsonResponse({"error": "Stockfish unavailable"}, status=503)
+            return JsonResponse({"error": "Vektor unavailable"}, status=503)
         if move is None or move not in b.legal_moves:
-            return JsonResponse({"error": "Stockfish unavailable"}, status=503)
+            return JsonResponse({"error": "Vektor unavailable"}, status=503)
         finish_move(r, b, move, timezone.now())
         r.save()
         notify(r.pk)

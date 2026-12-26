@@ -134,14 +134,13 @@ function initDifficulty(box) {
   const id = box.dataset.picker,
     select = $(id),
     slider = $(id + "Range"),
-    bonus = box.querySelector(".bonus-level"),
+    field = $(id + "Number"),
     summary = box.querySelector("output"),
     presets = Array.from(select.options),
-    special = presets.at(-1),
     storageKey = "chess-strength-" + id;
   let custom;
   function update(value) {
-    const n = Number.isInteger(value) && value >= 1 && value <= 101 ? value : 10;
+    const n = Number.isInteger(value) && value >= 1 && value <= Number(slider.max) ? value : 10;
     const i = presets.findIndex((option) => Number(option.value) >= n);
     let option = presets[i], cap = Number(option.dataset.cap);
     custom?.remove();
@@ -152,29 +151,32 @@ function initDifficulty(box) {
       select.insertBefore(custom, option);
       option = custom;
     }
-    special.disabled = special.hidden = n !== 101;
+    field.value = String(n);
     select.value = String(n);
-    slider.value = String(Math.min(100, n));
+    slider.value = String(n);
     slider.setAttribute("aria-valuetext", option.textContent);
-    bonus.hidden = n < 100;
-    bonus.setAttribute("aria-pressed", String(n === 101));
     const demo = id === "autoLevel";
     if (demo) cap = Math.min(cap, 0.65);
     const limit = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(cap);
     summary.textContent = (demo ? tr("Режим автоигры") + " · " : "") + tr("До") + " " + limit + " " + tr("с на ход");
     if (!demo) {
-      $("botSubtitle").textContent = "Stockfish · " + n;
+      $("botSubtitle").textContent = "Vektor · " + n;
       $("strengthValue").textContent = n;
-      $("unrealStart").hidden = n !== 101;
+      $("unrealStart").hidden = n !== 200;
     }
     savePref(storageKey, String(n));
   }
   slider.oninput = () => update(slider.valueAsNumber);
   select.onchange = () => update(Number(select.value));
-  bonus.onclick = () => {
-    update(select.value === "101" ? 100 : 101);
-    if (id === "level" && select.value === "101")
-      $("unrealStart").scrollIntoView({ block: "nearest", behavior: "instant" });
+  field.oninput = () => {
+    if (field.value && field.validity.valid) update(field.valueAsNumber);
+  };
+  field.onchange = () => {
+    const n = field.valueAsNumber;
+    update(Number.isFinite(n) ? Math.max(1, Math.min(200, Math.round(n))) : Number(select.value));
+  };
+  field.onkeydown = (event) => {
+    if (event.key === "Enter") field.blur();
   };
   update(Number(pref(storageKey, "10")));
 }

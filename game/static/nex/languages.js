@@ -16,7 +16,7 @@ const LEX = {
   ],
   "Остановить автоигру": ["Stop autoplay", "Avtoo‘yinni to‘xtatish"],
   "Уровень автоигры": ["Autoplay level", "Avtoo‘yin darajasi"],
-  "Подсказки Stockfish разрешены": ["Stockfish hints permitted", "Stockfish maslahatlariga ruxsat berilgan"],
+  "Подсказки Vektor разрешены": ["Vektor hints permitted", "Vektor maslahatlariga ruxsat berilgan"],
   "Тренировочная партия с помощью ИИ · вне статистики": [
     "AI-assisted practice · not counted in stats",
     "AI yordamidagi mashg‘ulot · statistikaga kirmaydi",
@@ -30,9 +30,9 @@ const LEX = {
   ],
   "Тестовая победа (без статистики)": ["Test win (not counted)", "Sinov g‘alabasi (hisoblanmaydi)"],
   "Переподключить Telegram": ["Reconnect Telegram", "Telegramni qayta ulash"],
-  "Разрешить создателю подсказки Stockfish в этой тренировочной партии": [
-    "Allow creator to use Stockfish hints in this practice game",
-    "Mashg‘ulotda yaratuvchiga Stockfish maslahatlariga ruxsat berish",
+  "Разрешить создателю подсказки Vektor в этой тренировочной партии": [
+    "Allow creator to use Vektor hints in this practice game",
+    "Mashg‘ulotda yaratuvchiga Vektor maslahatlariga ruxsat berish",
   ],
   "Подсказки разрешены только с твоего согласия. Без рейтинга.": [
     "Hints require your consent. Unrated.",
@@ -124,7 +124,7 @@ const LEX = {
   "Обновить список": ["Refresh list", "Ro‘yxatni yangilash"],
   "К списку партий": ["Back to games", "O‘yinlar ro‘yxatiga"],
   "Обзор партии": ["Game review", "O‘yin tahlili"],
-  "Анализ Stockfish": ["Stockfish analysis", "Stockfish tahlili"],
+  "Анализ партии": ["Game analysis", "Partiya tahlili"],
   "Выбери ход для анализа.": ["Choose a move to analyze.", "Tahlil uchun yurishni tanlang."],
   "Анализировать ход": ["Analyze move", "Yurishni tahlil qilish"],
   "Исправить ошибку": ["Retry mistake", "Xatoni tuzatish"],
@@ -292,7 +292,7 @@ const LEX = {
   "Не ваш ход": ["Not your turn", "Sizning navbatingiz emas"],
   "Некорректный ход": ["Invalid move format", "Noto‘g‘ri yurish formati"],
   "Недопустимый ход": ["Illegal move", "Mumkin bo‘lmagan yurish"],
-  "Stockfish недоступен": ["Stockfish unavailable", "Stockfish mavjud emas"],
+  "Vektor недоступен": ["Vektor unavailable", "Vektor mavjud emas"],
   "Нет основания требовать ничью": ["No valid draw claim", "Durang talabiga asos yo‘q"],
   "Друг не найден": ["Friend not found", "Do‘st topilmadi"],
   "Неверный код друга": ["Invalid friend code", "Noto‘g‘ri do‘st kodi"],
@@ -634,7 +634,7 @@ const LEX = {
     "Sabab 3–300 belgidan iborat bo‘lsin",
   ],
   "Room is not waiting": ["Room is not waiting", "Xona kutish rejimida emas"],
-  "Stockfish unavailable": ["Stockfish unavailable", "Stockfish mavjud emas"],
+  "Vektor unavailable": ["Vektor unavailable", "Vektor mavjud emas"],
   "Unknown action": ["Unknown action", "Noma’lum amal"],
   "Unknown report": ["Unknown report", "Noma’lum hisobot"],
   "Unknown switch": ["Unknown switch", "Noma’lum rejim"],
@@ -734,7 +734,7 @@ const RU = {
   "Private demo only": "Только закрытая демонстрация",
   "Reason required (3–300 characters)": "Нужна причина от 3 до 300 символов",
   "Room is not waiting": "Комната не в режиме ожидания",
-  "Stockfish unavailable": "Stockfish недоступен",
+  "Vektor unavailable": "Vektor недоступен",
   "Unknown action": "Неизвестное действие",
   "Unknown report": "Неизвестный отчёт",
   "Unknown switch": "Неизвестный режим",
@@ -1004,7 +1004,7 @@ function localizeStatic() {
 }
 function localizedName(name) {
   if (typeof name !== "string") return name;
-  if (name.startsWith("Stockfish · ")) return "Stockfish · " + tr(name.slice(12));
+  if (name.startsWith("Vektor · ")) return "Vektor · " + tr(name.slice("Vektor · ".length));
   return ["Гость", "Игрок", "Чёрные"].includes(name) ? tr(name) : name;
 }
 let voiceMode =

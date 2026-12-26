@@ -154,7 +154,7 @@ def register():
             )
             bot(
                 "setMyDescription",
-                description="Chess · Играй с друзьями или компьютером, решай задачи дня и разбирай партии со Stockfish.",
+                description="Chess · Играй с друзьями или компьютером, решай задачи дня и разбирай партии со Vektor.",
             )
             bot(
                 "setChatMenuButton",

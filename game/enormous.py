@@ -1,4 +1,4 @@
-"""Fast tactical challenge. Only compare alternatives Stockfish considers close."""
+"""Fast tactical challenge. Only compare alternatives Vektor considers close."""
 import chess
 import chess.engine
 
@@ -104,12 +104,3 @@ def choose(board, lines):
     if _initiative(board, alt, before) > _initiative(board, move, before) + 10:
         return alt
     return move
-
-
-def search(engine, board, budget, game):
-    engine.configure({"Skill Level": 20})
-    limit = chess.engine.Limit(time=min(budget, SEARCH_SECONDS))
-    if budget < 0.18 or chess.popcount(board.occupied) <= 6:
-        return engine.play(board, limit, game=game).move
-    lines = engine.analyse(board, limit, game=game, multipv=2)
-    return choose(board, lines)

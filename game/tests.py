@@ -109,14 +109,14 @@ class ChessTests(TestCase):
 
     def test_bot_difficulties(self):
         from .views import BOT_LEVELS
-        self.assertEqual(BOT_LEVELS[22], ("GrandMaster", 20, 5.0, None))
+        self.assertEqual(BOT_LEVELS[22][:2], ("GrandMaster", 90))
         for path in ("/", "/offline/"):
             page = self.client.get(path)
             self.assertContains(page, "90 · GrandMaster</option>", count=2)
             self.assertContains(page, "100 · Absolute</option>", count=2)
-            self.assertContains(page, 'type="range" min="1" max="100"', count=2)
+            self.assertContains(page, 'type="range" min="1" max="200"', count=2)
         for level,(name,skill,budget,depth) in BOT_LEVELS.items():
-            self.assertTrue(0<=skill<=20)
+            self.assertTrue(1<=skill<=200)
             self.assertGreater(budget,0)
             r=self.post("new",{"mode":"bot","seconds":0,"level":level})
             self.assertEqual(r.status_code,200)
@@ -254,19 +254,14 @@ class ChessTests(TestCase):
         self.assertEqual(replay_info(tuple(r.moves))[0],["e4"])
 
     def test_real_bot_move(self):
-        import os,shutil
-        from .views import close_bot
-        engine=os.getenv("STOCKFISH_PATH","/usr/games/stockfish")
-        if not os.path.isfile(engine) and not shutil.which(engine):self.skipTest("Stockfish not installed")
-        try:
-            r=self.post("new",{"mode":"bot","seconds":0,"level":1}).json()
-            response=self.post("room/"+r["id"]+"/move",{"move":"e2e4","ply":0})
-            self.assertEqual(response.status_code,200)
-            r=response.json()
-            self.assertEqual(len(r["moves"]),2)
-            self.assertEqual(r["turn"],"white")
-            self.assertTrue(r["can_move"])
-        finally:close_bot()
+        r=self.post("new",{"mode":"bot","seconds":0,"level":1}).json()
+        response=self.post("room/"+r["id"]+"/move",{"move":"e2e4","ply":0})
+        self.assertEqual(response.status_code,200)
+        r=response.json()
+        self.assertEqual(len(r["moves"]),2)
+        self.assertEqual(r["turn"],"white")
+        self.assertTrue(r["can_move"])
+
 
     def test_study_hints_do_not_complete_tasks(self):
         from .models import PuzzleResult
@@ -403,12 +398,12 @@ class ChessTests(TestCase):
     def test_admin_difficulty_scale(self):
         client = self.owner_client()
         path = "admin/auto/start"
-        self.assertEqual(self.post(path, {"difficulty": 102}, client).status_code, 400)
-        data = self.post(path, {"difficulty": 101}, client).json()
-        self.assertEqual(data["difficulty"], 101)
+        self.assertEqual(self.post(path, {"difficulty": 201}, client).status_code, 400)
+        data = self.post(path, {"difficulty": 200}, client).json()
+        self.assertEqual(data["difficulty"], 200)
         path = "admin/auto/" + data["id"] + "/step"
         for ply in (0, 1):
-            response = self.post(path, {"difficulty": 101, "ply": ply}, client)
+            response = self.post(path, {"difficulty": 200, "ply": ply}, client)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(response.json()["moves"]), ply + 1)
 

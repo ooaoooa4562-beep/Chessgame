@@ -535,16 +535,16 @@ body[data-offline] .play-config { grid-column: 1 / -1; width: min(100%,450px); m
   accent-color: var(--accent);
   cursor: pointer;
 }
-.strength-foot .bonus-level {
-  font-size: 12px;
+.strength-foot input[type=number] {
+  width: 78px;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 4px 8px;
+  font-size: 16px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
   color: var(--accent);
-  border: 1px solid var(--accent);
-}
-.strength-foot .bonus-level[aria-pressed="true"] {
-  background: var(--solid);
-  color: var(--ink);
+  border: 1px solid var(--line);
 }
 #unrealStart {
   scroll-margin-bottom: calc(80px + var(--safe-bottom));
