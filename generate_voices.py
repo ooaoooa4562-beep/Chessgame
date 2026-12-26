@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
@@ -248,25 +249,67 @@ def normalize(src, dest):
         raise ValueError("MP3 не прошёл проверку")
 
 
-async def synth(text, voice, mood, dest):
+class Pacing:
+    """One shared delay for all voices. No parallel retries."""
+
+    def __init__(self):
+        self.delay = 2.0
+        self.successes = 0
+
+    def slow_down(self):
+        self.delay = min(20.0, self.delay * 2)
+        self.successes = 0
+
+    async def after_success(self):
+        await asyncio.sleep(self.delay + random.random())
+        self.successes += 1
+        if self.successes >= 10:
+            self.delay = max(2.0, self.delay * 0.75)
+            self.successes = 0
+
+
+def remaining_time(samples, remaining):
+    if not remaining:
+        return "0 мин"
+    if len(samples) < 10:
+        return "расчёт после 10 новых записей"
+    minutes = round(sum(samples) * remaining / (60 * len(samples)))
+    if minutes < 1:
+        return "меньше минуты"
+    hours, minutes = divmod(minutes, 60)
+    return f"~{hours} ч {minutes} мин" if hours else f"~{minutes} мин"
+
+
+async def synth(text, voice, mood, dest, pacing=None):
     import edge_tts
 
+    pacing = pacing or Pacing()
     rate, pitch = PROFILES[mood]
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as d:
         raw, out = Path(d) / "source.mp3", Path(d) / "clean.mp3"
         for attempt in range(4):
             try:
-                client = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
+                # Avoid multiplying the library's own retries by our four attempts.
+                client = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch, max_retries=0)
                 await asyncio.wait_for(client.save(str(raw)), 65)
                 normalize(raw, out)
                 os.replace(out, dest)
                 return True
             except Exception as exc:
                 logging.error("%s %s попытка %s: %s", voice, dest.name, attempt + 1, exc)
-                print(f"{voice} {attempt + 1}/4: {exc}", flush=True)
-                if attempt < 3:
-                    await asyncio.sleep(5 * 2**attempt + random.random() * 2)
+                dropped = getattr(exc, "close_code", None) == 1006 or "close code 1006" in str(exc)
+                if dropped:
+                    pacing.slow_down()
+                detail = "1006 — соединение прервалось до получения звука" if dropped else str(exc)
+                prefix = f"{voice} {attempt + 1}/4: {detail}"
+                if attempt == 3:
+                    print(f"{prefix}. Фраза не сохранена, для повтора используйте --resume", flush=True)
+                    break
+                pause = (15, 45, 120)[attempt] if dropped else 5 * 2**attempt
+                wait = max(pause, int(pacing.delay)) + random.randint(0, 2)
+                print(f"{prefix}. Повтор через {wait} с", flush=True)
+                await asyncio.sleep(wait)
     return False
 
 
@@ -377,6 +420,9 @@ async def main():
     except ImportError:
         parser.error("python -m pip install -r requirements-voice.txt")
     if not args.list_voices:
+        import inspect
+        if "max_retries" not in inspect.signature(edge_tts.Communicate).parameters:
+            parser.error("Обновите edge-tts: python -m pip install -r requirements-voice.txt")
         save(progress, dict(language=args.language, gender=args.voice, completed=0))
     try:
         available = {x["ShortName"] for x in await asyncio.wait_for(edge_tts.list_voices(), 30)}
@@ -390,8 +436,10 @@ async def main():
         for _, _, v, _ in plans:
             print(v, "OK" if v in available else "—")
         return int(any(v not in available for _, _, v, _ in plans))
-    start = time.monotonic()
+    pacing = Pacing()
+    samples = deque(maxlen=40)
     total = sum(len(x[3]) for x in plans)
+    print(f"Голосов: {len(plans)}. Всего фраз по всем голосам: {total}", flush=True)
     done = created = errors = consecutive = 0
     # Serial requests intentionally cap the whole run at one WebSocket.
     for lang, g, voice, phrases in plans:
@@ -406,21 +454,26 @@ async def main():
             errors += 1
             done += len(clips)
             continue
+        pending = len(clips) - len(good)
         for i, (text, path) in enumerate(clips.items(), 1):
             if path in good:
                 status = "Проверено"
-            elif await synth(text, voice, phrases[text], path):
-                good.add(path)
-                created += 1
-                consecutive = 0
-                status = "Создано"
-                await asyncio.sleep(1.8 + random.random())
             else:
-                consecutive += 1
-                errors += 1
-                status = "Ошибка"
+                start = time.monotonic()
+                pending -= 1
+                if await synth(text, voice, phrases[text], path, pacing):
+                    good.add(path)
+                    created += 1
+                    consecutive = 0
+                    status = "Создано"
+                    await pacing.after_success()
+                    samples.append(time.monotonic() - start)
+                else:
+                    consecutive += 1
+                    errors += 1
+                    status = "Ошибка"
             done += 1
-            eta = (time.monotonic() - start) * (total - done) / done
+            eta = remaining_time(samples, pending)
             save(
                 progress,
                 dict(
@@ -435,7 +488,7 @@ async def main():
             )
             print(
                 f"[{lang.upper()}] [{i}/{len(clips)}] {voice} {status} | {done/total:.1%} | "
-                f"Создано {created} | Ошибок {errors} | Осталось ~{eta/60:.1f} мин",
+                f"Создано {created} | Ошибок {errors} | До конца прохода по голосу: {eta}",
                 flush=True,
             )
             if consecutive >= 3:

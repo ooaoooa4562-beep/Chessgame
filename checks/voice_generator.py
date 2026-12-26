@@ -47,9 +47,37 @@ class VoiceCompilerTests(unittest.TestCase):
             next((g.PUBLIC / "packs").glob("*.bin")).write_bytes(b"broken")
             self.assertFalse(g.check_pack("ru-m", self.voice, phrases))
 
+    def test_retry_1006_then_success(self):
+        from edge_tts.exceptions import ConnectionClosedBeforeAudio
+
+        pacing = g.Pacing()
+        attempts = []
+
+        async def respond(client, filename):
+            attempts.append(client)
+            if len(attempts) == 1:
+                raise ConnectionClosedBeforeAudio("no data", close_code=1006)
+            Path(filename).write_bytes(self.sample.read_bytes())
+
+        with patch("edge_tts.Communicate.save", respond), patch(
+            "asyncio.sleep", new_callable=AsyncMock
+        ) as sleep, self.assertLogs(level="ERROR"):
+            self.assertTrue(asyncio.run(g.synth(self.text, self.voice, "normal", self.dest, pacing)))
+            self.assertEqual(len(attempts), 2)
+            self.assertIn(sleep.await_args.args[0], range(15, 18))
+            self.assertTrue(g.valid(self.dest))
+            self.assertEqual(pacing.delay, 4)
+            for _ in range(10):
+                asyncio.run(pacing.after_success())
+            self.assertEqual(pacing.delay, 3)
+
+    def test_eta_uses_completed_requests(self):
+        self.assertIn("расчёт", g.remaining_time([12], 934))
+        self.assertEqual(g.remaining_time([6] * 10, 650), "~1 ч 5 мин")
+
     def test_retries_never_replace_working_audio_on_failure(self):
         self.dest.write_bytes(self.sample.read_bytes())
-        save = AsyncMock(side_effect=ConnectionError("1006"))
+        save = AsyncMock(side_effect=ConnectionError("close code 1006"))
         with patch("edge_tts.Communicate.save", save), patch(
             "asyncio.sleep", new_callable=AsyncMock
         ) as sleep:
@@ -57,5 +85,5 @@ class VoiceCompilerTests(unittest.TestCase):
                 self.assertFalse(asyncio.run(g.synth(self.text, self.voice, "normal", self.dest)))
             self.assertEqual(save.await_count, 4)
             waits = [c.args[0] for c in sleep.await_args_list]
-            self.assertEqual(waits, sorted(waits))
+            self.assertTrue(all(a <= b <= a+2 for a, b in zip([15, 45, 120], waits)))
             self.assertEqual(self.dest.read_bytes(), self.sample.read_bytes())

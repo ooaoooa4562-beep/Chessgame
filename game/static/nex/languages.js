@@ -803,8 +803,8 @@ const RU = {
 };
 let locale = "ru";
 try {
-  const stored = localStorage.getItem("nex-language");
-  const tgLang = window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code?.split("-")[0];
+  const stored = typeof window !== "undefined" ? window.localStorage.getItem("nex-language") : null;
+  const tgLang = typeof window !== "undefined" ? window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code?.split("-")[0] : null;
   locale = ["ru", "en", "uz"].includes(stored) ? stored : ["ru", "en", "uz"].includes(tgLang) ? tgLang : "ru";
 } catch (_) {}
 Object.assign(LEX, {
