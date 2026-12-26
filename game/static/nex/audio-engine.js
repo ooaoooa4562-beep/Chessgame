@@ -24,6 +24,7 @@ const NexAudio = (() => {
   let testing = false,
     testTimer,
     duckUntil = 0;
+  let speechGain = 1;
   let enabled = true,
     ctx,
     master,
@@ -65,7 +66,7 @@ const NexAudio = (() => {
       ctx = new AC();
     }
     master = ctx.createGain();
-    master.gain.value = enabled ? 1 : 0;
+    master.gain.value = enabled ? speechGain : 0;
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -8;
     limiter.knee.value = 5;
@@ -110,9 +111,9 @@ const NexAudio = (() => {
   function duckNative() {
     if (!nativeTrack || demo) return;
     duckUntil = performance.now() + 550;
-    fade(nativeTrack, levels.music * 0.002, 70);
+    fade(nativeTrack, levels.music * speechGain * 0.002, 70);
     setTimeout(() => {
-      if (performance.now() >= duckUntil && !demo && enabled) fade(nativeTrack, levels.music / 100, 460);
+      if (performance.now() >= duckUntil && !demo && enabled) fade(nativeTrack, levels.music * speechGain / 100, 460);
     }, 570);
   }
   function checkStarted(id) {
@@ -195,7 +196,7 @@ const NexAudio = (() => {
     voice.priority = cue.priority;
     voice.group = cue.group;
     a.src = cue.url;
-    a.volume = levels[cue.group] / 100;
+    a.volume = levels[cue.group] * speechGain / 100;
     a.muted = false;
     a.playbackRate = audition ? 1 : variation(id);
     if (cue.priority >= 3) duckNative();
@@ -231,7 +232,7 @@ const NexAudio = (() => {
     const id = canPlay() && levels.music ? (demo > 90 ? demo : desired) : 0;
     if (nativeTarget === id && (!id || (nativeTrack && !nativeTrack.paused))) {
       if (nativeTrack && performance.now() >= duckUntil)
-        fade(nativeTrack, demo && demo <= 90 ? 0 : levels.music / 100, 120);
+        fade(nativeTrack, demo && demo <= 90 ? 0 : levels.music * speechGain / 100, 120);
       return;
     }
     if (retiringMedia) {
@@ -278,7 +279,7 @@ const NexAudio = (() => {
       Promise.resolve(a.play())
         .then(() => {
           if (gen === nativeSerial) {
-            fade(a, demo && demo <= 90 ? 0 : levels.music / 100, demo ? 80 : 450);
+            fade(a, demo && demo <= 90 ? 0 : levels.music * speechGain / 100, demo ? 80 : 450);
             mediaStarted(id, a);
           }
         })
@@ -629,7 +630,7 @@ const NexAudio = (() => {
     try {
       localStorage.setItem("sound", on ? "on" : "off");
     } catch {}
-    if (master) smooth(master.gain, on ? 1 : 0, 0.025);
+    if (master) smooth(master.gain, on ? speechGain : 0, 0.025);
     if (on) {
       activated = true;
       unlock();
@@ -647,7 +648,7 @@ const NexAudio = (() => {
       localStorage.setItem("nex.audio.levels", JSON.stringify(levels));
     } catch {}
     if (buses[key]) smooth(buses[key].gain, v / 100, 0.045);
-    if (native) for (const voice of nativeVoices) if (voice.group === key) voice.a.volume = v / 100;
+    if (native) for (const voice of nativeVoices) if (voice.group === key) voice.a.volume = v * speechGain / 100;
     if (demo && cues[demo - 1].group === key && !v) endPreview();
     if (key === "music") syncMusic();
     previewState();
@@ -782,6 +783,17 @@ const NexAudio = (() => {
     music,
     mute,
     resetScene,
+    get speechContext() {
+      return !native && ctx?.state === "running" ? ctx : null;
+    },
+    speech(active) {
+      speechGain = active ? 0.27 : 1;
+      if (master) smooth(master.gain, enabled ? speechGain : 0, active ? 0.04 : 0.18);
+      if (native) {
+        for (const v of nativeVoices) if (v.group) v.a.volume = levels[v.group] * speechGain / 100;
+        if (nativeTrack && enabled && !demo) fade(nativeTrack, levels.music * speechGain / 100, 100);
+      }
+    },
     get enabled() {
       return enabled;
     },

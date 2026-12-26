@@ -9,3 +9,5 @@ test-results/
 *.log
 .env.*
 staticfiles/
+
+.voice-build/

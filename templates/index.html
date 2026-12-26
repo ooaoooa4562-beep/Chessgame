@@ -15,16 +15,20 @@
     <link rel="stylesheet" href="/static/nex/board.css?v=3" />
     <link rel="stylesheet" href="/static/nex/pro.css?v=7" />
     <script defer src="/static/nex/icons.js?v=7"></script>
-    <script defer src="/static/nex/languages.js?v=7"></script>
+    <script defer src="/static/nex/languages.js?v=8"></script>
     <script defer src="/static/nex/pro.js?v=7"></script>
     <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
     <script defer src="/static/nex/soundbank.js?v=7"></script>
-    <script defer src="/static/nex/audio-engine.js?v=7"></script>
-    <script defer src="/static/nex/audio-events.js?v=3"></script>
+    <script defer src="/static/nex/audio-engine.js?v=8"></script>
+    <script defer src="/static/nex/audio-events.js?v=8"></script>
     <script defer src="/static/nex/studio.js?v=7"></script>
     <script defer src="/static/nex/local.js?v=3"></script>
     <script defer src="/static/nex/app.js?v=7"></script>
-    <script defer src="/static/nex/voice.js?v=1"></script>
+    <link rel="stylesheet" href="/static/nex/voice.css?v=8" />
+    <script defer src="/static/nex/voice-lines.js?v=8"></script>
+    <script defer src="/static/nex/voice-queue.js?v=8"></script>
+    <script defer src="/static/nex/voice-packs.js?v=8"></script>
+    <script defer src="/static/nex/voice.js?v=8"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -135,6 +139,7 @@
       <section id="game" hidden>
         <div class="game-tools">
           <button id="leave">Главная</button><small id="connectionLabel" role="status"></small>
+          <button id="voiceQuick" class="square-button" aria-label="Голосовое сопровождение"></button>
           <button id="gameSound" class="square-button" aria-label="Звук"></button>
           <button id="flip">Перевернуть доску</button>
           <button id="focusGame">Режим фокуса</button>
@@ -333,6 +338,7 @@
         <div class="strip"><h2 id="newsTitle">Новости Chess</h2><form method="dialog"><button id="newsClose" aria-label="Закрыть"></button></form></div>
         <div id="bulletins"></div>
       </dialog>
+      <dialog id="voiceDialog" aria-labelledby="voiceHeading"></dialog>
       <dialog id="settingsDialog">
         <h3>Настройки интерфейса</h3>
         <div class="preferences">
@@ -342,13 +348,7 @@
             <option value="uz">O‘zbekcha</option></select
           ><button id="themeToggle">Тема</button><button id="soundToggle">Звук</button>
           <button id="motionToggle">Анимация</button><button id="fullScreen">На весь экран</button>
-        <button
-    id="voiceToggle"
-    type="button"
-    aria-pressed="false"
->
-    Голосовое сопровождение
-</button>
+          <button id="voiceToggle" type="button">Голосовое сопровождение</button>
         </div>
         <h3>Доска</h3>
         <div id="boardTheme" role="group" aria-label="Доска"></div>
@@ -443,6 +443,7 @@
         <button id="resultAnalysis">Анализ партии</button>
         <button id="resultSave">Сохранить PGN</button>
       </div>
+      <button id="voiceReport"></button>
       <button id="resultHome">На главную</button>
     </dialog>
     <dialog id="friendDialog" aria-label="Профиль">

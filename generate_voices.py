@@ -1,0 +1,395 @@
+"""Compile narration locally. Never imported by Django or the Docker build."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "game/static/nex"
+PUBLIC = STATIC / "audio/voice"
+BUILD = ROOT / ".voice-build"
+PROFILES = {
+    "normal": ("-3%", "+0Hz"),
+    "urgent": ("+7%", "+3Hz"),
+    "excited": ("+3%", "+6Hz"),
+    "soft": ("-7%", "-3Hz"),
+}
+FILTER = (
+    "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.045,"
+    "areverse,silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.085,"
+    "areverse,loudnorm=I=-18:LRA=7:TP=-2,afade=t=in:d=0.006,"
+    "areverse,afade=t=in:d=0.008,areverse"
+)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()[:20]
+
+
+def atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        f.write(data)
+    try:
+        os.replace(f.name, path)
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
+def save(path, obj):
+    atomic(path, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+def sources():
+    js = """
+    const {LEX,RU} = require('./languages.js'), lines=require('./voice-lines.js');
+    console.log(JSON.stringify(lines.languages.map(lang=>[
+      lang,lines.voices[lang],lines.catalog(lang,LEX,RU)
+    ])));
+    """
+    return json.loads(subprocess.check_output(["node", "-e", js], cwd=STATIC, encoding="utf8"))
+
+
+def valid(path):
+    if not path.is_file() or path.stat().st_size < 256:
+        return False
+    try:
+        data = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-f",
+                "mp3",
+                "-i",
+                str(path),
+                "-ac",
+                "1",
+                "-ar",
+                "8000",
+                "-f",
+                "s16le",
+                "pipe:1",
+            ],
+            stderr=subprocess.DEVNULL,
+            timeout=20,
+        )
+        return len(data) > 1200 and any(abs(x) > 160 for x in memoryview(data).cast("h"))
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
+def checked(paths):
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        return set(p for p, ok in zip(paths, pool.map(valid, paths)) if ok)
+
+
+def publish(name, voice, clips, partial=False):
+    # Chunks are content-addressed. Switch the public index last.
+    files, entries, buf = [], {}, bytearray()
+
+    def flush():
+        if not buf:
+            return
+        path = "packs/" + digest(buf) + ".bin"
+        atomic(PUBLIC / path, buf)
+        files.append([path, len(buf)])
+        buf.clear()
+
+    for text, src in clips.items():
+        size = src.stat().st_size
+        if partial:
+            entries[text] = [len(files), 0, size]
+            files.append([src.relative_to(PUBLIC).as_posix(), size])
+        else:
+            if len(buf) + size > 524288:
+                flush()
+            entries[text] = [len(files), len(buf), size]
+            buf.extend(src.read_bytes())
+    flush()
+    version = digest(json.dumps([files, entries, voice]).encode())
+    index = dict(voice=voice, version=version, files=files, clips=entries, partial=partial)
+    if not partial:
+        index["sources"] = {text: src.stem for text, src in clips.items()}
+    save(PUBLIC / (name + ".json"), index)
+
+
+def legacy(rows, build_index):
+    failures = 0
+    manifest = json.loads((PUBLIC / "manifest.json").read_text("utf8"))
+    for lang, names, phrases in rows:
+        paths = sorted((PUBLIC / lang).glob("*.mp3"))
+        good = checked(paths)
+        broken = set(paths) - good
+        missing = {
+            v[lang] for v in manifest.values() if lang in v and not (PUBLIC / v[lang]).is_file()
+        }
+        failures += len(broken) + len(missing)
+        print(
+            f"[{lang.upper()}] MP3 {len(paths)}, OK {len(good)}, повреждено {len(broken)}, отсутствует {len(missing)}"
+        )
+        for p in [*broken, *missing]:
+            logging.error("Legacy %s", p)
+        if build_index and not missing and not broken:
+            by_id = {p.stem: p for p in good}
+            for i, gender in enumerate("mf"):
+                name = lang + "-" + gender
+                index = PUBLIC / (name + ".json")
+                if index.exists() and not json.loads(index.read_text("utf8"))["partial"]:
+                    continue
+                clips = {
+                    x: by_id[digest(x.encode())]
+                    for x in phrases
+                    if i == 0 and digest(x.encode()) in by_id
+                }
+                publish(name, names[i], clips, True)
+    return failures
+
+
+def key(text, voice, mood):
+    return digest(json.dumps([text, voice, PROFILES[mood], FILTER]).encode())
+
+
+def normalize(src, dest):
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            str(src),
+            "-af",
+            FILTER,
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-b:a",
+            "64k",
+            str(dest),
+        ],
+        timeout=60,
+        check=True,
+    )
+    if not valid(dest):
+        raise ValueError("MP3 не прошёл проверку")
+
+
+async def synth(text, voice, mood, dest):
+    import edge_tts
+
+    rate, pitch = PROFILES[mood]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as d:
+        raw, out = Path(d) / "source.mp3", Path(d) / "clean.mp3"
+        for attempt in range(4):
+            try:
+                client = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
+                await asyncio.wait_for(client.save(str(raw)), 65)
+                normalize(raw, out)
+                os.replace(out, dest)
+                return True
+            except Exception as exc:
+                logging.error("%s %s попытка %s: %s", voice, dest.name, attempt + 1, exc)
+                print(f"{voice} {attempt + 1}/4: {exc}", flush=True)
+                if attempt < 3:
+                    await asyncio.sleep(5 * 2**attempt + random.random() * 2)
+    return False
+
+
+def restore(name, clips, repair=False):
+    """Recover only identical, verified source versions, even on a fresh clone."""
+    index = PUBLIC / (name + ".json")
+    try:
+        info = json.loads(index.read_text("utf8"))
+        if info["partial"]:
+            return
+        sources = info["sources"]
+        packed = {}
+        for text, path in clips.items():
+            if sources.get(text) != path.stem or (path.exists() and not repair):
+                continue
+            idx, start, length = info["clips"][text]
+            if idx not in packed:
+                filename, size = info["files"][idx]
+                src = PUBLIC / filename
+                buf = src.read_bytes() if src.exists() else b""
+                packed[idx] = buf if len(buf) == size and digest(buf) == src.stem else None
+            buf = packed[idx]
+            if buf and 0 <= start < start + length <= len(buf):
+                if not path.exists() or not valid(path):
+                    atomic(path, buf[start : start + length])
+    except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
+        logging.warning("Cannot restore %s: %s", name, exc)
+
+
+def check_pack(name, voice, phrases):
+    path = PUBLIC / (name + ".json")
+    if not path.exists():
+        return False
+    try:
+        info = json.loads(path.read_text("utf8"))
+    except ValueError:
+        return False
+    covered = len(set(phrases).intersection(info["clips"]))
+    print(f"{name}: {covered}/{len(phrases)}")
+    if info["partial"] or info["voice"] != voice or covered != len(phrases):
+        return False
+    if any(
+        info.get("sources", {}).get(text) != key(text, voice, mood)
+        for text, mood in phrases.items()
+    ):
+        return False
+    for filename, size in info["files"]:
+        f = PUBLIC / filename
+        if not f.exists() or f.stat().st_size != size or f.stem != digest(f.read_bytes()):
+            return False
+    with tempfile.TemporaryDirectory() as d:
+        clips = list(phrases)
+        files = []
+        buffers = [(PUBLIC / f).read_bytes() for f, _ in info["files"]]
+        for i, text in enumerate(clips):
+            idx, start, length = info["clips"][text]
+            if not 0 <= idx < len(buffers) or not 0 <= start < start + length <= len(buffers[idx]):
+                return False
+            clip = Path(d) / f"{i}.mp3"
+            clip.write_bytes(buffers[idx][start : start + length])
+            files.append(clip)
+        return len(checked(files)) == len(files)
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--language")
+    parser.add_argument("--voice", choices=["m", "f", "both"], default="both")
+    for arg in ["all", "resume", "repair", "verify", "legacy-index", "list-voices"]:
+        parser.add_argument("--" + arg, action="store_true")
+    args = parser.parse_args()
+    if not shutil.which("node") or not shutil.which("ffmpeg"):
+        parser.error("Добавьте Node.js и FFmpeg в PATH")
+    BUILD.mkdir(exist_ok=True)
+    logging.basicConfig(
+        filename=BUILD / "errors.log",
+        encoding="utf8",
+        level=logging.ERROR,
+        format="%(asctime)s %(message)s",
+    )
+    progress = BUILD / "progress.json"
+    if args.resume and progress.exists() and not args.language and not args.all:
+        saved = json.loads(progress.read_text("utf8"))
+        args.language, args.voice = saved["language"], saved["gender"]
+    rows = [r for r in sources() if args.language in (None, r[0])]
+    if not rows:
+        parser.error("Неизвестный язык")
+    plans = [
+        (lang, g, names[i], phrases)
+        for lang, names, phrases in rows
+        for i, g in enumerate("mf")
+        if args.voice in (g, "both")
+    ]
+    if args.legacy_index:
+        return bool(legacy(rows, True))
+    if args.verify:
+        errors = legacy(rows, False)
+        for lang, g, voice, phrases in plans:
+            if not check_pack(lang + "-" + g, voice, phrases):
+                errors += 1
+        return bool(errors)
+    try:
+        import edge_tts
+    except ImportError:
+        parser.error("python -m pip install -r requirements-voice.txt")
+    if not args.list_voices:
+        save(progress, dict(language=args.language, gender=args.voice, completed=0))
+    try:
+        available = {x["ShortName"] for x in await asyncio.wait_for(edge_tts.list_voices(), 30)}
+    except Exception as exc:
+        logging.error("Voice list: %s", exc)
+        print("Каталог Edge TTS недоступен:", exc)
+        if args.list_voices:
+            return 1
+        available = None
+    if args.list_voices:
+        for _, _, v, _ in plans:
+            print(v, "OK" if v in available else "—")
+        return int(any(v not in available for _, _, v, _ in plans))
+    start = time.monotonic()
+    total = sum(len(x[3]) for x in plans)
+    done = created = errors = consecutive = 0
+    # Serial requests intentionally cap the whole run at one WebSocket.
+    for lang, g, voice, phrases in plans:
+        name = lang + "-" + g
+        clips = {
+            text: BUILD / name / (key(text, voice, mood) + ".mp3") for text, mood in phrases.items()
+        }
+        restore(name, clips, args.repair)
+        good = checked([p for p in clips.values() if p.exists()])
+        if len(good) != len(clips) and available is not None and voice not in available:
+            print(voice, "недоступен")
+            errors += 1
+            done += len(clips)
+            continue
+        for i, (text, path) in enumerate(clips.items(), 1):
+            if path in good:
+                status = "Проверено"
+            elif await synth(text, voice, phrases[text], path):
+                good.add(path)
+                created += 1
+                consecutive = 0
+                status = "Создано"
+                await asyncio.sleep(1.8 + random.random())
+            else:
+                consecutive += 1
+                errors += 1
+                status = "Ошибка"
+            done += 1
+            eta = (time.monotonic() - start) * (total - done) / done
+            save(
+                progress,
+                dict(
+                    language=args.language,
+                    gender=args.voice,
+                    completed=done,
+                    total=total,
+                    created=created,
+                    errors=errors,
+                    voice=voice,
+                ),
+            )
+            print(
+                f"[{lang.upper()}] [{i}/{len(clips)}] {voice} {status} | {done/total:.1%} | "
+                f"Создано {created} | Ошибок {errors} | Осталось ~{eta/60:.1f} мин",
+                flush=True,
+            )
+            if consecutive >= 3:
+                print("Сервис недоступен. После восстановления запустите --resume")
+                return 1
+        if len(good) == len(clips):
+            publish(name, voice, clips)
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+    try:
+        sys.exit(asyncio.run(main()))
+    except KeyboardInterrupt:
+        print("Остановлено. Для продолжения запустите --resume")
+        sys.exit(130)

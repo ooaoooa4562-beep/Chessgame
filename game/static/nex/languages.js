@@ -1007,55 +1007,6 @@ function localizedName(name) {
   if (name.startsWith("Stockfish · ")) return "Stockfish · " + tr(name.slice(12));
   return ["Гость", "Игрок", "Чёрные"].includes(name) ? tr(name) : name;
 }
-let voiceMode =
-    typeof window !== "undefined" &&
-    typeof window.localStorage !== "undefined" &&
-    window.localStorage.getItem("voiceMode") === "true";;
-
-function speakEvent(message) {
-  if (!voiceMode) return;
-  if (!("speechSynthesis" in window)) return;
-
-  const speech = new SpeechSynthesisUtterance(
-    tr(message)
-  );
-
-  const languages = {
-    ru: "ru-RU",
-    en: "en-US",
-    uz: "uz-UZ"
-  };
-
-  speech.lang = languages[locale] || "ru-RU";
-  speech.rate = 1.0;
-  speech.pitch = 1.0;
-  speech.volume = 1.0;
-
-  const voice = speechSynthesis.getVoices().find(
-    v => v.lang.toLowerCase().startsWith(locale)
-  );
-
-  if (!voice) return;
-
-  speech.voice = voice;
-
-  speechSynthesis.cancel();
-  speechSynthesis.speak(speech);
-}
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
-
-  if (!button || button.id === "voiceToggle") return;
-
-  const message = (
-    button.getAttribute("aria-label") ||
-    button.textContent
-  ).trim();
-
-  if (message) {
-    speakEvent(message);
-  }
-});
 Object.assign(LEX, {
     "Голосовое сопровождение": [
         "Voice guidance",
@@ -1087,3 +1038,4 @@ Object.assign(LEX, {
         "Raqibning navbati"
     ]
 });
+if (typeof module !== "undefined") module.exports = { LEX, RU };

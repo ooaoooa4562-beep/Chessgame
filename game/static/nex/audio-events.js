@@ -133,6 +133,7 @@ const GameAudio = (() => {
       !myTurn(s)
     ) return;
 
+    globalThis.ChessVoice?.clock(s, ms);
     if (!alarm) {
       if (ms <= 10000) music(background);
 
@@ -192,6 +193,7 @@ const GameAudio = (() => {
   }
 
   function transition(old, s, verb) {
+    globalThis.ChessVoice?.transition(old, s, tab === "game");
     if (old?.id !== s.id) {
       clearTimeout(peerTimer);
 
@@ -279,7 +281,6 @@ const GameAudio = (() => {
 
         play(frameId(frame), key);
 
-        // Голосовое сопровождение шаха
 
         if (!s.result && s.check) {
           play(
@@ -290,8 +291,6 @@ const GameAudio = (() => {
             key,
             100
           );
-
-          window.playVoice?.("Шах");
         }
 
         if (s.seconds && !s.result) {
@@ -345,24 +344,6 @@ const GameAudio = (() => {
         (s.result === "1-0") ===
         (s.color === "white")
       );
-
-    // Голосовое сопровождение окончания партии
-
-    if (s.result !== "aborted") {
-      if (s.ending === "checkmate") {
-        window.playVoice?.("Шах и мат");
-
-      } else if (draw) {
-        window.playVoice?.("Ничья");
-
-      } else if (!shared(s)) {
-        window.playVoice?.(
-          won
-            ? "Вы победили"
-            : "Вы проиграли"
-        );
-      }
-    }
 
     let cue = {
       checkmate: 24,
@@ -490,6 +471,7 @@ const GameAudio = (() => {
     if (from === "watch") watch("");
 
     if (from === "game") {
+      globalThis.ChessVoice?.stop();
       clearTimeout(peerTimer);
 
       peerAway = false;
@@ -777,7 +759,7 @@ const GameAudio = (() => {
         !b ||
         b.disabled ||
         b.matches(
-          ".sq,[data-tab],#soundToggle,#voiceToggle,#audition,#themeToggle,#settingsOpen,[data-mode],#leave,#openProfile,#audioTest,#boardTheme button"
+          ".sq,#voiceDialog button,#voiceQuick,#voiceReport,[data-tab],#soundToggle,#voiceToggle,#audition,#themeToggle,#settingsOpen,[data-mode],#leave,#openProfile,#audioTest,#boardTheme button"
         )
       ) {
         return;

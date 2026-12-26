@@ -1,15 +1,16 @@
 "use strict";
 // The cache contains a public shell, never personalized HTML, API data or Telegram initData.
-const CACHE = "chess-offline-v4.0.0";
+const CACHE = "chess-offline-v4.1.0";
 const root = "/static/nex/";
 const assets = [
   "/offline/",
-  ...["languages.js", "app.js", "pro.js", "studio.js", "pro.css", "mark.svg", "icons.js",
-      "soundbank.js", "gambit.svg", "audio-engine.js"].map((k) => root + k + "?v=7"),
+  ...["languages.js", "audio-engine.js", "audio-events.js", "voice-lines.js",
+      "voice-queue.js", "voice-packs.js", "voice.js", "voice.css"].map((k) => root + k + "?v=8"),
+  ...["app.js", "pro.js", "studio.js", "pro.css", "mark.svg", "icons.js",
+      "soundbank.js", "gambit.svg"].map((k) => root + k + "?v=7"),
   ...[
     "board.css",
     "mixer.css",
-    "audio-events.js",
     "local.js",
     "chess.js",
   ].map((k) => root + k + "?v=3"),

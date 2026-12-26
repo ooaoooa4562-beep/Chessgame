@@ -36,3 +36,7 @@
 
 !game/worker.js
 !game/static/nex/chess.LICENSE.txt
+
+!game/static/nex/audio/voice/
+!game/static/nex/audio/voice/**
+!templates/difficulty.html

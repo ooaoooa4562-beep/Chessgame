@@ -1,0 +1,203 @@
+#voiceToggle {
+  grid-column: 1/-1;
+}
+#voiceToggle.v-on,
+#voiceQuick[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--wash);
+}
+#voiceDialog {
+  width: min(92vw, 740px);
+  padding: 0 22px 14px;
+  max-height: 90vh;
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+}
+#voiceDialog .v-head,
+#voiceDialog .v-row,
+#voiceDialog .v-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#voiceDialog .v-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--accent);
+}
+#voiceHeading {
+  font-size: 18px;
+  color: var(--text);
+  margin: 0 auto 0 0;
+}
+#voiceDialog .v-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  padding: 12px 0;
+}
+#voiceDialog section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+#voiceDialog label,
+#voiceDialog button,
+#voiceReport {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+#voiceDialog button,
+#voiceDialog select,
+#voiceReport {
+  min-height: 37px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  padding: 7px 11px;
+  background: var(--surface);
+  color: var(--text);
+}
+#voiceDialog #vTest {
+  background: var(--solid);
+  color: var(--ink);
+}
+#voiceDialog select {
+  display: block;
+  width: 100%;
+  font: inherit;
+  margin-top: 5px;
+}
+#voiceDialog .v-toggle {
+  min-height: 32px;
+  justify-content: space-between;
+  cursor: pointer;
+}
+#voiceDialog .v-toggle input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  margin: 0;
+  width: 36px;
+  height: 21px;
+  border-radius: 14px;
+  padding: 0;
+  border: 0;
+  background: var(--muted);
+  cursor: pointer;
+}
+#voiceDialog .v-toggle input:checked {
+  background: var(--solid);
+}
+#voiceDialog .v-toggle input:before {
+  content: "";
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  top: 3px;
+  left: 3px;
+  border-radius: 50%;
+  background: var(--panel);
+  transition: transform 0.16s;
+}
+#voiceDialog .v-toggle input:checked:before {
+  transform: translateX(15px);
+}
+#voiceDialog :disabled {
+  opacity: 0.5;
+}
+#voiceDialog output {
+  float: right;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#voiceDialog input[type="range"],
+#voiceDialog progress {
+  display: block;
+  width: 100%;
+  height: 24px;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+#voiceDialog progress {
+  height: 9px;
+  margin: 7px 0 10px;
+}
+#voiceDialog small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+#voiceDialog .v-pack {
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 11px;
+}
+#voiceDialog .v-pack small {
+  display: block;
+  margin-top: 5px;
+}
+#voiceDialog #vReset {
+  color: var(--muted);
+  background: none;
+  border: none;
+  padding-left: 0;
+}
+#voiceReport {
+  width: 100%;
+  margin-top: 9px;
+}
+#voiceDialog.v-speaking .v-head > svg,
+#voiceQuick.v-speaking svg,
+#voiceReport.v-speaking {
+  color: var(--accent);
+  animation: voice-pulse 0.75s ease infinite alternate;
+}
+@keyframes voice-pulse {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 740px) {
+  #voiceDialog {
+    padding-inline: 16px;
+  }
+  #voiceDialog .v-grid {
+    gap: 16px;
+  }
+}
+@media (max-width: 590px) {
+  #voiceDialog .v-grid {
+    grid-template-columns: 1fr;
+  }
+  #voiceDialog {
+    width: min(95vw, 450px);
+  }
+  #voiceDialog .v-toggle {
+    min-height: 36px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #voiceDialog *,
+  #voiceQuick svg,
+  #voiceReport {
+    animation: none !important;
+    transition: none !important;
+  }
+}
