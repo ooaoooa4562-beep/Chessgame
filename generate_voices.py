@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "game/static/nex"
@@ -31,6 +32,62 @@ FILTER = (
     "areverse,loudnorm=I=-18:LRA=7:TP=-2,afade=t=in:d=0.006,"
     "areverse,afade=t=in:d=0.008,areverse"
 )
+
+
+@lru_cache(maxsize=2)
+def executable(name):
+    """Resolve once per process, including when VS Code inherited an old PATH."""
+    path = shutil.which(name)
+    if path:
+        return str(Path(path).resolve())
+    if name == "node":
+        if os.name == "nt":
+            for folder in ("ProgramFiles", "ProgramFiles(x86)"):
+                root = os.environ.get(folder)
+                if root:
+                    candidate = Path(root) / "nodejs" / "node.exe"
+                    if candidate.is_file():
+                        return str(candidate)
+        try:
+            import nodejs_wheel
+        except ImportError:
+            return None
+        candidate = Path(nodejs_wheel.__file__).parent / (
+            "node.exe" if os.name == "nt" else "bin/node"
+        )
+        return str(candidate) if candidate.is_file() else None
+    if name == "ffmpeg":
+        try:
+            from imageio_ffmpeg import get_ffmpeg_exe
+            return get_ffmpeg_exe()
+        except (ImportError, RuntimeError, OSError):
+            return None
+    raise ValueError(name)
+
+
+def check_tools(need_audio):
+    missing = []
+    for name, flag, package in (
+        ("node", "--version", "nodejs-wheel-binaries"),
+        ("ffmpeg", "-version", "imageio-ffmpeg"),
+    ):
+        if name == "ffmpeg" and not need_audio:
+            continue
+        path = executable(name)
+        if path:
+            try:
+                version = subprocess.check_output(
+                    [path, flag], stderr=subprocess.STDOUT, timeout=10,
+                    encoding="utf8", errors="replace"
+                ).splitlines()
+                if version:
+                    print(f"{name} OK ({version[0]}) — {path}")
+                    continue
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"{name}: {path} — {error}", file=sys.stderr)
+        print(f"{name}: не найден или не запускается", file=sys.stderr)
+        missing.append(package)
+    return missing
 
 
 def digest(data):
@@ -58,7 +115,7 @@ def sources():
       lang,lines.voices[lang],lines.catalog(lang,LEX,RU)
     ])));
     """
-    return json.loads(subprocess.check_output(["node", "-e", js], cwd=STATIC, encoding="utf8"))
+    return json.loads(subprocess.check_output([executable("node"), "-e", js], cwd=STATIC, encoding="utf8"))
 
 
 def valid(path):
@@ -67,7 +124,7 @@ def valid(path):
     try:
         data = subprocess.check_output(
             [
-                "ffmpeg",
+                executable("ffmpeg"),
                 "-nostdin",
                 "-v",
                 "error",
@@ -166,7 +223,7 @@ def key(text, voice, mood):
 def normalize(src, dest):
     subprocess.run(
         [
-            "ffmpeg",
+            executable("ffmpeg"),
             "-y",
             "-nostdin",
             "-v",
@@ -280,9 +337,13 @@ async def main():
     parser.add_argument("--voice", choices=["m", "f", "both"], default="both")
     for arg in ["all", "resume", "repair", "verify", "legacy-index", "list-voices"]:
         parser.add_argument("--" + arg, action="store_true")
+    parser.add_argument("--check-tools", action="store_true", help="Проверить Node.js и FFmpeg без сети")
     args = parser.parse_args()
-    if not shutil.which("node") or not shutil.which("ffmpeg"):
-        parser.error("Добавьте Node.js и FFmpeg в PATH")
+    missing = check_tools(args.check_tools or args.verify or args.legacy_index or not args.list_voices)
+    if missing:
+        parser.error("Установите недостающее: python -m pip install " + " ".join(missing))
+    if args.check_tools:
+        return 0
     BUILD.mkdir(exist_ok=True)
     logging.basicConfig(
         filename=BUILD / "errors.log",

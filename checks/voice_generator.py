@@ -19,6 +19,13 @@ class VoiceCompilerTests(unittest.TestCase):
         self.text = "Тема"
         self.dest = self.root / (g.key(self.text, self.voice, "normal") + ".mp3")
 
+    def test_only_missing_tool_is_reported(self):
+        with patch.object(g, "executable", side_effect=lambda name: {"node": "node", "ffmpeg": None}[name]), patch(
+            "subprocess.check_output", return_value="v24.0.0"
+        ):
+            self.assertEqual(g.check_tools(True), ["imageio-ffmpeg"])
+            self.assertEqual(g.check_tools(False), [])
+
     def test_extract_without_dom(self):
         for lang, voices, words in g.sources():
             self.assertGreater(len(words), 800)

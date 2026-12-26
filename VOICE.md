@@ -29,12 +29,11 @@
 
 ## Запуск из терминала VS Code на Windows
 
-Из корня проекта с установленными Python, Node.js и FFmpeg в PATH выполните
+Откройте терминал в корне проекта. На Windows x64 установка через pip включает Node.js и FFmpeg. Менять PATH вручную не нужно. На других платформах установите эти программы отдельно, если их нет.
 
 ```powershell
 python -m pip install -r requirements-voice.txt
-node --version
-ffmpeg -version
+python generate_voices.py --check-tools
 python generate_voices.py --list-voices
 python generate_voices.py --all
 python generate_voices.py --verify
