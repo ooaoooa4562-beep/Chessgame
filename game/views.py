@@ -5,7 +5,9 @@ from . import results
 import chess
 import chess.engine
 from django.db import transaction, connection
-from django.db.models import Q
+from django.db.models import Q, OuterRef, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.middleware.csrf import get_token
@@ -81,11 +83,24 @@ def _enormous_reply(engine, room, board, budget):
     return enormous.search(engine, board, budget, str(room.pk))
 
 
+def search_reply(engine, room, position, level, budget):
+    _, skill, _, depth = bot_profile(level)
+    if room.seconds:
+        remaining = clock(room, position, timezone.now())[0 if position.turn else 1]
+        if remaining <= 0:
+            return None
+        if difficulty.number(level):
+            budget = difficulty.budget_for(budget, remaining, room.increment, position)
+        else:
+            budget = min(budget, max(0.02, remaining / 1000 - 0.08))
+    return bot_strategy.select_move(engine, position, level, skill, budget, depth, str(room.pk))
+
+
 def engine_reply(r, b, level=None, max_budget=None):
     global _bot_engine, _bot_idle
     level = r.level if level is None else level
     strength = difficulty.number(level)
-    _, skill, budget, depth = bot_profile(level)
+    budget = bot_profile(level)[2]
     if strength and strength >= 50:
         if r.seconds and clock(r, b, timezone.now())[0 if b.turn else 1] <= 0:
             return None
@@ -97,16 +112,18 @@ def engine_reply(r, b, level=None, max_budget=None):
     # A long NEXUS search should not stall a blitz game. Borrow the existing
     # analysis slot only on contention, never running a third engine.
     acquired = _bot_lock.acquire(blocking=False)
-    if not acquired and strength == enormous.LEVEL:
+    if not acquired:
         from .analysis import ENGINE_SLOT
 
         # If both are busy, check both slots again instead of joining the
         # long search queue after missing a short analysis by a few ms.
-        for _ in range(10):
+        for _ in range(3):
             if ENGINE_SLOT.acquire(timeout=0.1):
                 try:
                     with _open_engine() as spare:
-                        return _enormous_reply(spare, r, b, budget)
+                        if strength == enormous.LEVEL:
+                            return _enormous_reply(spare, r, b, budget)
+                        return search_reply(spare, r, b, level, budget)
                 finally:
                     ENGINE_SLOT.release()
             acquired = _bot_lock.acquire(timeout=0.1)
@@ -114,7 +131,7 @@ def engine_reply(r, b, level=None, max_budget=None):
                 break
     # Keep time for the HTTP response even when another game owns the engine.
     deadline = time.monotonic() + 23
-    if not acquired and not _bot_lock.acquire(timeout=19):
+    if not acquired and not _bot_lock.acquire(timeout=3):
         raise TimeoutError("Engine busy")
     try:
         try:
@@ -123,17 +140,7 @@ def engine_reply(r, b, level=None, max_budget=None):
             if strength == enormous.LEVEL:
                 return _enormous_reply(_bot_engine, r, b, budget)
             budget = min(budget, max(0.02, deadline - time.monotonic()))
-            if r.seconds:
-                remaining = clock(r, b, timezone.now())[0 if b.turn else 1]
-                if remaining <= 0:
-                    return None
-                if strength:
-                    budget = difficulty.budget_for(budget, remaining, r.increment, b)
-                else:
-                    budget = min(budget, max(0.02, remaining / 1000 - 0.08))
-            return bot_strategy.select_move(
-                _bot_engine, b, level, skill, budget, depth, str(r.pk)
-            )
+            return search_reply(_bot_engine, r, b, level, budget)
         except (OSError, chess.engine.EngineError, TimeoutError):
             close_bot()
             raise
@@ -258,6 +265,9 @@ def auth(request):
         player=request.session["player"],
         defaults={"name": request.session["name"], "avatar": avatar},
     )
+    if raw:
+        from broadcasts.subscriptions import remember
+        remember(uid, user)
     if raw and (profile.name != request.session["name"] or profile.avatar != avatar):
         profile.name = request.session["name"]
         profile.avatar = avatar
@@ -412,6 +422,24 @@ def position_info(moves):
     )
 
 
+@lru_cache(maxsize=128)
+def draw_basis(moves):
+    b = cached_board(moves).copy(stack=True)
+    if b.is_repetition(3):
+        return "threefold_repetition", ""
+    if b.is_fifty_moves():
+        return "fifty_moves", ""
+    if b.can_claim_draw():
+        for move in list(b.legal_moves):
+            b.push(move)
+            if b.is_repetition(3):
+                return "threefold_repetition", move.uci()
+            if b.is_fifty_moves():
+                return "fifty_moves", move.uci()
+            b.pop()
+    return "", ""
+
+
 def display_player(room, side):
     name = room.white_name if side == "white" else room.black_name
     return name.replace("NEX Auto · ", "Chess Auto · ") if room.mode == "demo" else name
@@ -421,9 +449,13 @@ def bot_opening(room):
     """The bot plays first only when the human chose Black."""
     b = chess.Board()
     reply = engine_reply(room, b)
-    if reply not in b.legal_moves:
+    now = timezone.now()
+    tick(room, b, now)
+    if room.result:
+        return
+    if reply is None or reply not in b.legal_moves:
         raise chess.engine.EngineError("Invalid engine move")
-    finish_move(room, b, reply, timezone.now())
+    finish_move(room, b, reply, now)
     room.save(update_fields=["moves", "started", "white_ms", "black_ms"])
 
 
@@ -466,6 +498,7 @@ def payload(r, uid):
         "frames": frames,
         "can_move": can_move,
         "claim_draw": bool(can_move and claim),
+        "claim_move": draw_basis(moves)[1] if can_move and claim else "",
         "moves": san,
         "captured": captured,
         "last": r.moves[-1] if r.moves else "",
@@ -552,11 +585,13 @@ def new(request):
                         cursor.execute(
                             "SELECT pg_advisory_xact_lock(%s,%s)", [7319, -1]
                         )
-                existing = Room.objects.filter(
+                existing = Room.objects.select_for_update().filter(
                     Q(white=uid) | Q(black=uid), rated=True, result=""
                 ).first()
                 if existing:
-                    return JsonResponse(payload(existing, uid))
+                    tick(existing, board(existing), timezone.now())
+                    if not existing.result:
+                        return JsonResponse(payload(existing, uid))
             # Serialize matching in a pool across PostgreSQL workers. Without this,
             # simultaneous arrivals can both create an empty room or join twice.
             if connection.vendor == "postgresql":
@@ -587,18 +622,12 @@ def new(request):
                 cat = competition.category(seconds, increment)
                 own = competition.rating_value(uid, cat)
                 candidates = candidates.filter(white__startswith="tg:")
-                pool = list(candidates[:30])
                 from .models import Rating
 
-                ratings = dict(
-                    Rating.objects.filter(
-                        profile_id__in=[x.white for x in pool], category=cat
-                    ).values_list("profile_id", "value")
-                )
-                r = next(
-                    (x for x in pool if abs(ratings.get(x.white, 800) - own) <= 200),
-                    None,
-                )
+                rating = Rating.objects.filter(profile_id=OuterRef("white"), category=cat).values("value")[:1]
+                r = candidates.alias(
+                    matchmaking_rating=Coalesce(Subquery(rating), Value(800))
+                ).filter(matchmaking_rating__range=(own - 200, own + 200)).first()
             else:
                 r = candidates.first()
             if r:
@@ -693,12 +722,14 @@ def room(request, code):
     uid = player(request)
     if not uid:
         return err("Сначала войдите", 401)
-    with transaction.atomic():
-        r = Room.objects.select_for_update().filter(pk=code).first()
-        if not r or uid not in (r.white, r.black):
-            return err("Нет доступа", 404)
-        tick(r, board(r), timezone.now())
-        return JsonResponse(payload(r, uid))
+    r = Room.objects.filter(Q(white=uid) | Q(black=uid), pk=code).first()
+    if not r:
+        return err("Нет доступа", 404)
+    if r.started and r.seconds and not r.result and min(clock(r, board(r), timezone.now())) <= 0:
+        with transaction.atomic():
+            r = Room.objects.select_for_update().get(pk=code)
+            tick(r, board(r), timezone.now())
+    return JsonResponse(payload(r, uid))
 
 
 def finish_move(r, b, m, now):
@@ -748,20 +779,56 @@ def move(request, code):
         if r.draw_by and r.draw_by != uid:
             r.draw_by = ""
         finish_move(r, b, m, now)
-        if r.mode == "bot" and not r.result:
-            try:
-                reply = engine_reply(r, b)
-                tick(r, b, timezone.now())
-                if not r.result:
-                    if reply is None or reply not in b.legal_moves:
-                        raise chess.engine.EngineError("Invalid engine move")
-                    finish_move(r, b, reply, timezone.now())
-            except (OSError, chess.engine.EngineError, TimeoutError):
-                transaction.set_rollback(True)
-                return err("Stockfish недоступен", 503)
         r.save()
-        notify(r.pk)
-        return JsonResponse(payload(r, uid))
+        if r.mode != "bot" or r.result:
+            notify(r.pk)
+            return JsonResponse(payload(r, uid))
+    # Persist the player's move before waiting for Stockfish, outside the row lock.
+    return answer_bot(r, uid)
+
+
+@require_POST
+def resume_bot(request, code):
+    uid = player(request)
+    if not uid:
+        return err("Сначала войдите", 401)
+    r = Room.objects.filter(Q(white=uid) | Q(black=uid), pk=code, mode="bot").first()
+    if not r:
+        return err("Нет доступа", 404)
+    ply = body(request).get("ply")
+    if (r.result or type(ply) is not int or ply != len(r.moves)
+            or (r.white if ply % 2 == 0 else r.black) != "engine"):
+        return err("Позиция изменилась", 409)
+    if results.playing_rated(uid):
+        return err("Заверши активную рейтинговую партию", 409)
+    return answer_bot(r, uid)
+
+
+def answer_bot(snapshot, uid):
+    key = f"bot-reply:{snapshot.pk}:{len(snapshot.moves)}"
+    if not cache.add(key, True, 40):
+        return err("Движок занят, повтори запрос", 429)
+    try:
+        b = board(snapshot)
+        try:
+            reply = engine_reply(snapshot, b)
+        except (OSError, chess.engine.EngineError, TimeoutError):
+            reply = None
+        with transaction.atomic():
+            r = Room.objects.select_for_update().get(pk=snapshot.pk)
+            if r.result or r.moves != snapshot.moves:
+                return JsonResponse(payload(r, uid))
+            now = timezone.now()
+            tick(r, b, now)
+            if not r.result:
+                if reply is None or reply not in b.legal_moves:
+                    return err("Stockfish недоступен", 503)
+                finish_move(r, b, reply, now)
+                r.save()
+                notify(r.pk)
+            return JsonResponse(payload(r, uid))
+    finally:
+        cache.delete(key)
 
 
 @require_POST
@@ -849,16 +916,18 @@ def claim_draw(request, code):
             return err("Партия не активна", 409)
         if r.mode != "local" and uid != (r.white if b.turn else r.black):
             return err("Не ваш ход", 403)
-        # A valid claim can use the current position or a legal announced next move.
-        if not b.can_claim_draw():
+        # Clients must name a legal intended move when the position itself is not claimable.
+        data = body(request)
+        if "ply" in data and data["ply"] != len(r.moves):
+            return err("Позиция изменилась", 409)
+        reason, intended = draw_basis(tuple(r.moves))
+        if not reason or (intended and data.get("move") != intended):
             return err("Нет основания требовать ничью", 409)
         r.white_ms, r.black_ms = clock(r, b, now)
         results.finish(
             r,
             "1/2-1/2",
-            "threefold_repetition"
-            if b.can_claim_threefold_repetition()
-            else "fifty_moves",
+            reason,
             now,
         )
         r.save()

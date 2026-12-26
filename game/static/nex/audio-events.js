@@ -215,7 +215,7 @@ const GameAudio = (() => {
       play(31);
 
       if (s.draw_offer !== "mine") {
-        window.playVoice?.(
+        globalThis.playVoice?.(
           "Соперник предлагает ничью"
         );
       }
@@ -291,7 +291,7 @@ const GameAudio = (() => {
             100
           );
 
-          window.playVoice?.("Шах");
+          globalThis.playVoice?.("Шах");
         }
 
         if (s.seconds && !s.result) {
@@ -350,13 +350,13 @@ const GameAudio = (() => {
 
     if (s.result !== "aborted") {
       if (s.ending === "checkmate") {
-        window.playVoice?.("Шах и мат");
+        globalThis.playVoice?.("Шах и мат");
 
       } else if (draw) {
-        window.playVoice?.("Ничья");
+        globalThis.playVoice?.("Ничья");
 
       } else if (!shared(s)) {
-        window.playVoice?.(
+        globalThis.playVoice?.(
           won
             ? "Вы победили"
             : "Вы проиграли"

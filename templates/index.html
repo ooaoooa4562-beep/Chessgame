@@ -6,25 +6,26 @@
     <meta name="theme-color" content="#f6f5ef">
     <meta name="description" content="Chess · Play, solve daily chess puzzles and review your games with Stockfish.">
     <title>Chess</title>
-    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=7">
+    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=8">
     <script>
       if (navigator.onLine && (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy)) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
-    <link rel="stylesheet" href="/static/nex/board.css?v=3" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=7" />
-    <script defer src="/static/nex/icons.js?v=7"></script>
-    <script defer src="/static/nex/languages.js?v=7"></script>
-    <script defer src="/static/nex/pro.js?v=7"></script>
-    <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
-    <script defer src="/static/nex/soundbank.js?v=7"></script>
-    <script defer src="/static/nex/audio-engine.js?v=7"></script>
-    <script defer src="/static/nex/audio-events.js?v=3"></script>
-    <script defer src="/static/nex/studio.js?v=7"></script>
-    <script defer src="/static/nex/local.js?v=3"></script>
-    <script defer src="/static/nex/app.js?v=7"></script>
-    <script defer src="/static/nex/voice.js?v=1"></script>
+    <link rel="stylesheet" href="/static/nex/board.css?v=4" />
+    <link rel="stylesheet" href="/static/nex/pro.css?v=8" />
+    <script defer src="/static/nex/icons.js?v=8"></script>
+    <script defer src="/static/nex/languages.js?v=8"></script>
+    <script defer src="/static/nex/pro.js?v=8"></script>
+    <link rel="stylesheet" href="/static/nex/mixer.css?v=4" />
+    <script defer src="/static/nex/soundbank.js?v=8"></script>
+    <script defer src="/static/nex/audio-engine.js?v=8"></script>
+    <script defer src="/static/nex/audio-events.js?v=4"></script>
+    <script defer src="/static/nex/studio.js?v=8"></script>
+    <script defer src="/static/nex/local.js?v=4"></script>
+    <script defer src="/static/nex/app.js?v=8"></script>
+    <script defer src="/static/nex/voice.js?v=2"></script>
+    <script defer src="/static/nex/notifications.js?v=1"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
     <script>
@@ -35,7 +36,7 @@
     </script>
     <header>
       <div class="bar">
-        <button id="brand"><img src="/static/nex/mark.svg?v=7" width="38" height="38" alt="">Chess</button>
+        <button id="brand"><img src="/static/nex/mark.svg?v=8" width="38" height="38" alt="">Chess</button>
         <nav aria-label="Навигация">
           <button data-tab="home" class="active">Играть</button>
           <button data-tab="learn">Задачи</button>
@@ -70,7 +71,7 @@
             <div class="play-card">
               <div class="play-title">
                 <div><h1>Новая партия</h1><button id="joinOpen">Войти по коду</button></div>
-                <img src="/static/nex/gambit.svg?v=7" width="220" height="132" alt="">
+                <img src="/static/nex/gambit.svg?v=8" width="220" height="132" alt="">
               </div>
               <div class="strip clock-title"><span id="pool"></span><label id="ratingOption" hidden><input id="rated" type="checkbox"> Рейтинговая</label></div>
               <div id="presets" aria-label="Контроль времени">
@@ -349,6 +350,7 @@
 >
     Голосовое сопровождение
 </button>
+          <label class="voice-volume">Громкость голоса<input id="voiceLevel" type="range" min="0" max="100" step="5"></label>
         </div>
         <h3>Доска</h3>
         <div id="boardTheme" role="group" aria-label="Доска"></div>
@@ -380,6 +382,7 @@
         <div id="systemStatus"></div>
         <button id="adminRefresh">Обновить</button><button id="botReconnect">Переподключить Telegram</button><p id="botDiagnostics" role="status"></p>
         <div id="adminMetrics" class="admin-metrics"></div>
+        <details id="notices" class="panel"><summary>Уведомления</summary></details>
         <div class="panel stack">
           <h3>Автоигра</h3>
           <small>Bot vs Bot · Private · Unrated</small>

@@ -25,7 +25,7 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 print("Запуск генератора трех языков...")
 
 source = SOURCE.read_text(encoding="utf-8")
-source = source.split("let voiceMode =", 1)[0]
+
 
 result = subprocess.run(
     ["node", "-"],

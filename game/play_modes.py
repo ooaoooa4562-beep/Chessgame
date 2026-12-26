@@ -299,14 +299,20 @@ def watch_list(request):
 def watch(request, code):
     if not user(request):
         return error("Сначала войдите", 401)
-    with transaction.atomic():
-        r = open_rooms().select_for_update().filter(pk=code).first()
-        if not r:
-            return error("Трансляция недоступна", 404)
-        b = board(r)
-        now = timezone.now()
-        tick(r, b, now)
-        w, k = clock(r, b, now)
+    r = open_rooms().filter(pk=code).first()
+    if not r:
+        return error("Трансляция недоступна", 404)
+    b = board(r)
+    w, k = clock(r, b, timezone.now())
+    if not r.result and r.seconds and min(w, k) <= 0:
+        with transaction.atomic():
+            r = open_rooms().select_for_update().filter(pk=code).first()
+            if not r:
+                return error("Трансляция недоступна", 404)
+            b = board(r)
+            now = timezone.now()
+            tick(r, b, now)
+            w, k = clock(r, b, now)
     # Read-only payload: no user identifiers, invitation, legal-move hints or actions.
     return JsonResponse(
         {

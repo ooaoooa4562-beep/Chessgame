@@ -1,18 +1,24 @@
 "use strict";
 // The cache contains a public shell, never personalized HTML, API data or Telegram initData.
-const CACHE = "chess-offline-v4.0.0";
+const CACHE = "chess-offline-v4.1.0";
 const root = "/static/nex/";
 const assets = [
   "/offline/",
-  ...["languages.js", "app.js", "pro.js", "studio.js", "pro.css", "mark.svg", "icons.js",
-      "soundbank.js", "gambit.svg", "audio-engine.js"].map((k) => root + k + "?v=7"),
+  root + "voice.js?v=2",
+  root + "notifications.js?v=1",
   ...[
-    "board.css",
-    "mixer.css",
-    "audio-events.js",
-    "local.js",
-    "chess.js",
-  ].map((k) => root + k + "?v=3"),
+    "languages.js",
+    "app.js",
+    "pro.js",
+    "studio.js",
+    "pro.css",
+    "mark.svg",
+    "icons.js",
+    "soundbank.js",
+    "gambit.svg",
+    "audio-engine.js",
+  ].map((k) => root + k + "?v=8"),
+  ...["board.css", "mixer.css", "audio-events.js", "local.js", "chess.js"].map((k) => root + k + "?v=4"),
   ...["latin", "cyrillic"].map((k) => root + "fonts/manrope-" + k + "-wght-normal.woff2"),
 ];
 self.addEventListener("install", (event) =>
@@ -21,8 +27,8 @@ self.addEventListener("install", (event) =>
       const cache = await caches.open(CACHE);
       await cache.addAll(assets.map((path) => new Request(path, { cache: "reload" })));
       await self.skipWaiting();
-    })()
-  )
+    })(),
+  ),
 );
 self.addEventListener("activate", (event) =>
   event.waitUntil(
@@ -30,8 +36,8 @@ self.addEventListener("activate", (event) =>
       for (const key of await caches.keys())
         if (key.startsWith("chess-offline-") && key !== CACHE) await caches.delete(key);
       await self.clients.claim();
-    })()
-  )
+    })(),
+  ),
 );
 self.addEventListener("fetch", (event) => {
   const req = event.request,
@@ -48,7 +54,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith(root + "audio/") &&
     !req.headers.has("range") &&
-    /\/0\d\d\.mp3$/.test(url.pathname)
+    (url.pathname === root + "audio/voice/manifest.json" ||
+      /\/(?:0\d\d|100|[a-f0-9]{20})\.mp3$/.test(url.pathname))
   ) {
     event.respondWith(
       (async () => {
@@ -58,7 +65,7 @@ self.addEventListener("fetch", (event) => {
         const response = await fetch(req);
         if (response.status === 200) await cache.put(req, response.clone()).catch(() => {});
         return response;
-      })()
+      })(),
     );
   }
 });

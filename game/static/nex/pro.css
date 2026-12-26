@@ -24,10 +24,10 @@
 }
 body {
   color-scheme: dark;
-  --bg: #043314;
-  --surface: #05330e;
+  --bg: #101e17;
+  --surface: #182c21;
   --panel: #1c3521;
-  --control: #6eeb83;
+  --control: #284434;
   --text: #f6f6ee;
   --muted: #b2bbb0;
   --line: #364438;
@@ -38,7 +38,7 @@ body {
   --ink: #193521;
   --gold: #edbe79;
   --blue: #8bc4ea;
-  --red: #830f04;
+  --red: #ff998c;
   --light: #f0ecd6;
   --dark: #739571;
   margin: 0;
@@ -1560,4 +1560,62 @@ body.focus-game .board-stage { margin-inline: 0; }
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Shared compact controls and administration */
+nav button.active:not(.sq) { box-shadow: inset 3px 0 var(--accent); }
+nav button:not(.sq) svg { stroke-width: 1.8; }
+button:not(.sq) { border-radius: 10px; font-weight: 680; letter-spacing: -.01em; }
+h2, h3 { text-wrap: balance; letter-spacing: -.025em; }
+#adminDialog { padding: clamp(12px, 2vw, 24px); }
+#adminDialog > .row:first-child { justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+#adminDialog .panel { min-width: 0; margin-block: 12px; padding: clamp(12px, 1.8vw, 18px); }
+#adminDialog :is(select,input) { min-width: 0; max-width: 100%; }
+#adminDialog .admin-table th { position: sticky; top: 0; background: var(--panel); }
+#notices { overflow-wrap: anywhere; }
+#notices summary { display: flex; gap: 9px; align-items: center; font-weight: 750; min-height: 36px; }
+#notices summary::after { content: "+"; margin-inline-start: auto; color: var(--accent); font-size: 20px; }
+#notices[open] summary::after { content: "−"; }
+#notices summary::-webkit-details-marker { display: none; }
+.notice-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 12px; }
+.notice-tools input { flex: 2 1 180px; }
+.notice-tools select { flex: 1 1 125px; }
+#notices [aria-pressed=true], #voiceToggle.voice-active { background: var(--wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.notice-stats { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; margin: 12px 0; }
+#notices .notice-stats button, #notices .notice-line { display: grid; justify-content: stretch; text-align: left; gap: 3px; padding: 10px; width: 100%; }
+.notice-stats strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+#notices small { color: var(--muted); line-height: 1.45; white-space: pre-line; }
+#notices .notice-line { border-top: 1px solid var(--line); border-radius: 0; background: transparent; font-size: 14px; }
+#notices [aria-live] { max-height: 46dvh; overflow: auto; }
+.voice-volume { display: grid; align-content: center; gap: 5px; color: var(--muted); font-size: 12px; }
+.voice-volume input { width: 100%; min-width: 0; }
+#resultDialog { padding: clamp(16px, 4vw, 28px); border-radius: 20px; }
+#resultDialog #outcome { font-size: clamp(23px,4vw,30px); margin: 4px 0; }
+#resultDialog #ending { margin: 6px 0; line-height: 1.5; font-size: 14px; }
+#resultDialog[data-kind=loss] #celebrate, #resultDialog[data-kind=draw] #celebrate { color: var(--muted); }
+#resultDialog #facts { background: var(--wash); border: 0; border-radius: 12px; font-variant-numeric: tabular-nums; }
+#facts > div + div { border-inline-start: 1px solid var(--line); }
+#facts small { color: var(--muted); margin-top: 4px; }
+#resultDialog .final-score { font-size: 27px; letter-spacing: -.04em; }
+#resultDialog .result-actions button { padding-inline: 7px; min-width: 0; overflow-wrap: anywhere; }
+#resultHome { color: var(--muted); background: none; }
+@media (hover:hover) {
+  #notices button.notice-line:hover, nav button:not(.sq):hover { background: var(--wash); color: var(--accent); }
+}
+@media (max-width: 900px) {
+  nav button.active:not(.sq) { box-shadow: inset 0 -2px var(--accent); }
+}
+@media (max-width: 620px) {
+  #adminDialog .row { flex-wrap: wrap; }
+  #adminDialog > button { margin: 3px 0; }
+  #resultDialog .result-actions button { font-size: 13px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #resultDialog[open] { animation: show-result 160ms ease-out; }
+  @keyframes show-result { from { opacity: 0; transform: translateY(6px); } }
+}
+@media (max-width: 620px) {
+  .notice-tools select { flex-basis: 100%; }
+  .notice-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
 }

@@ -6,6 +6,7 @@ from django.db.models import Count
 from django.utils import timezone
 from game.admin_access import OWNER
 from game.models import Profile
+from .subscriptions import record, delivery_result, remember
 from .models import Bulletin, Subscriber, Campaign, Delivery, WorkerState
 
 def is_owner(uid):
@@ -97,7 +98,7 @@ def preview(campaign):
     owner = campaign.owner
     if campaign.kind == "publish":
         enroll_registered_players()
-        audience = Subscriber.objects.filter(enabled=True).exclude(pk=owner).count() + 1
+        audience = Subscriber.objects.filter(enabled=True, blocked=False).exclude(pk=owner).count() + 1
         disabled = Subscriber.objects.filter(enabled=False).exclude(pk=owner).count()
         publish_to(owner, campaign.payload)
         news = ("Текст также появится в новостях игры для всех Telegram-игроков."
@@ -170,15 +171,22 @@ def message(uid, msg, update_id):
         else:
             send(uid, decide(uid, draft.id, "yes" if action == "/confirm" else "no"))
         return True
+    lang = str(msg.get("from", {}).get("language_code") or "").split("-")[0]
     if cmd == "/start":
-        _, created = Subscriber.objects.get_or_create(chat_id=uid)
+        created = record(uid, "start", msg.get("from"), update_id, msg.get("date"))
         if created:
-            send(uid, "Вы будете получать новости Chess. Отключить: /unsubscribe")
+            send(uid, {"en": "Chess news enabled. Opt out: /unsubscribe",
+                       "uz": "Chess yangiliklari yoqildi. O‘chirish: /unsubscribe"}.get(
+                           lang, "Вы будете получать новости Chess. Отключить: /unsubscribe"))
         return False
     if cmd in ("/unsubscribe", "/subscribe"):
-        Subscriber.objects.update_or_create(chat_id=uid, defaults={"enabled": cmd == "/subscribe"})
-        send(uid, "Новости включены." if cmd == "/subscribe" else "Новости отключены. Включить: /subscribe")
+        record(uid, cmd[1:], msg.get("from"), update_id, msg.get("date"))
+        messages = {"en": ("News enabled.", "News disabled. Enable: /subscribe"),
+                    "uz": ("Yangiliklar yoqildi.", "Yangiliklar o‘chirildi. Yoqish: /subscribe")}
+        send(uid, messages.get(lang, ("Новости включены.", "Новости отключены. Включить: /subscribe"))[cmd == "/unsubscribe"])
         return True
+    if msg.get("from", {}).get("first_name"):
+        remember(uid, msg.get("from", {}), chat=True)
     if cmd.startswith("/broadcast") or cmd == "/cancelbroadcast":
         if not is_owner(uid):
             send(uid, "Команда доступна только владельцу.")
@@ -316,7 +324,7 @@ def decide(uid, campaign_id, action):
             enroll_registered_players()
             # The creator explicitly requests a copy of each post they confirm.
             Subscriber.objects.get_or_create(chat_id=uid)
-            recipients = Subscriber.objects.filter(enabled=True).exclude(pk=uid)
+            recipients = Subscriber.objects.filter(enabled=True, blocked=False).exclude(pk=uid)
             Delivery.objects.create(campaign=c, subscriber_id=uid)
             rows = (Delivery(campaign=c, subscriber_id=chat)
                     for chat in recipients.values_list("pk", flat=True).iterator(chunk_size=500))
@@ -343,14 +351,14 @@ def decide(uid, campaign_id, action):
         return f"В очереди: {count}. По завершении придёт отчёт."
 
 
-def callback(uid, event):
+def callback(uid, event, update_id=None):
     # Compatibility for buttons on old messages only.
     value = event.get("data", "")
     if not isinstance(value, str) or not value.startswith("bc:"):
         return False
     reply = "Недоступно."
     if value == "bc:off":
-        Subscriber.objects.update_or_create(chat_id=uid, defaults={"enabled": False})
+        record(uid, "button_off", event.get("from"), update_id)
         reply = "Новости отключены."
     elif is_owner(uid):
         try:
@@ -413,19 +421,22 @@ def step():
 
     now = timezone.now()
     with transaction.atomic():
-        WorkerState.objects.get_or_create(pk=1)
+        WorkerState.objects.get_or_create(pk=1, defaults={"next_at": now})
         guard = WorkerState.objects.select_for_update().get(pk=1)
         if guard.next_at > now:
             return False
         stale = Delivery.objects.filter(status="sending", updated__lt=now - timedelta(seconds=60))
-        stale.update(status="unknown", updated=now)
+        for abandoned in stale.select_related("campaign"):
+            if abandoned.campaign.kind == "publish":
+                delivery_result(abandoned.subscriber_id, "unknown", "interrupted", abandoned.updated)
+        stale.update(status="unknown", failure="interrupted", updated=now)
         if Delivery.objects.filter(status="sending").exists():
             return False
         row = Delivery.objects.filter(status="pending", campaign__status="queued").select_related("campaign").order_by("pk").first()
         if not row:
             Campaign.objects.filter(status="queued").exclude(delivery__status__in=["pending", "sending"]).update(status="done")
             return False
-        if not Delivery.objects.filter(pk=row.pk, status="pending").update(status="sending", updated=now):
+        if not Delivery.objects.filter(pk=row.pk, status="pending").update(status="sending", updated=now, attempts=row.attempts + 1):
             return False
         guard.next_at = now + timedelta(seconds=1 if row.subscriber_id == row.campaign.owner else 0.3)
         guard.save(update_fields=["next_at"])
@@ -438,7 +449,7 @@ def step():
         if not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
         elif c.kind == "publish":
-            if row.subscriber_id != c.owner and not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True).exists():
+            if row.subscriber_id != c.owner and not Subscriber.objects.filter(pk=row.subscriber_id, enabled=True, blocked=False).exists():
                 status = "skipped"
             else:
                 result = publish_to(row.subscriber_id, c.payload)
@@ -466,12 +477,20 @@ def step():
             failure = exc.reason or ("forbidden" if exc.status == 403 else "bad_request")
             # Telegram may reject a Mini App account that has not started the
             # bot yet. Preserve its explicit preference; a later post can reach it.
+        else:
+            failure = "unconfirmed"
         # Network timeouts and 5xx are ambiguous: never risk a duplicate.
     with transaction.atomic():
         guard = WorkerState.objects.select_for_update().get(pk=1)
         if status == "pending" and not Campaign.objects.filter(pk=row.campaign_id, status="queued").exists():
             status = "skipped"
-        Delivery.objects.filter(pk=row.pk, status="sending").update(status=status, updated=timezone.now(), message_id=message_id, failure=failure)
+        if not Delivery.objects.filter(pk=row.pk, status="sending").update(
+            status=status, updated=timezone.now(), message_id=message_id, failure=failure,
+            attempts=row.attempts + int(status != "skipped" or bool(retry)),
+        ):
+            return False
+        if row.campaign.kind == "publish" and status != "skipped":
+            delivery_result(row.subscriber_id, status, failure, now)
         if status == "sent" and row.campaign.kind == "delete":
             Delivery.objects.filter(campaign_id=row.campaign.target_id, subscriber_id=row.subscriber_id, message_id=message_id, status="sent").update(status="deleted")
         if retry:

@@ -45,7 +45,7 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": dj_database_url.config(
-        default="sqlite:///" + str(BASE_DIR / "db.sqlite3"), conn_max_age=60
+        default="sqlite:///" + str(BASE_DIR / "db.sqlite3"), conn_max_age=0
     )
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -58,7 +58,13 @@ SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax" if DEBUG else "None"
 CSRF_COOKIE_HTTPONLY = True
 if DATABASES["default"]["ENGINE"].endswith("postgresql"):
     DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
-    DATABASES["default"].setdefault("OPTIONS", {})["prepare_threshold"] = None
+    # Daphne handles short requests. Neon pooled endpoints use transaction pooling.
+    options = DATABASES["default"].setdefault("OPTIONS", {})
+    options["prepare_threshold"] = None
+    options.setdefault("connect_timeout", 12)
+elif DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    # Avoid concurrent DEFERRED read-to-write upgrades during profile load.
+    DATABASES["default"].setdefault("OPTIONS", {}).update(transaction_mode="IMMEDIATE", timeout=15)
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 ASGI_APPLICATION = "config.asgi.application"

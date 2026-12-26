@@ -97,7 +97,7 @@ async function api(path, data) {
     // Audio must never turn a committed move into a failed request.
     console.warn("Audio event", error.name);
   }
-  return localizeData(j);
+  return path.startsWith("admin/notifications") ? j : localizeData(j);
 }
 function page(next) {
   if (offlineShell && !["home", "game", "history"].includes(next)) {
@@ -319,6 +319,17 @@ function ensureBoard() {
         if (e.detail === 0) choose(sq);
       };
       el.onpointerdown = (e) => dragStart(e, sq);
+      el.tabIndex = ri===7 && fi===0 ? 0 : -1;
+      el.onfocus = () => {
+        for(const cell of cells.values()) cell.tabIndex = cell===el ? 0 : -1;
+      };
+      el.onkeydown = e => {
+        const offset = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key];
+        if(!offset) return;
+        e.preventDefault();
+        const file=files[fi+offset[0]], rank=ranks[ri+offset[1]];
+        if(file && rank) cells.get(file+rank).focus({preventScroll:true});
+      };
       if (fi === 0) {
         const x = document.createElement("span");
         x.className = "coord";
@@ -507,7 +518,7 @@ function paint(fen, paths = [], last = "", interactive = true) {
     item.x = x;
     item.y = y;
     item.el.dataset.square = sq;
-    if (from) glide(item, start, origin?.from === from && origin?.to === sq ? 150 : 230);
+    if (from) glide(item, start, origin?.from === from && origin?.to === sq ? 70 : 155);
     else if (!existing) {
       item.el.style.transform = homeTransform(item);
     }
@@ -581,7 +592,7 @@ function animateFrames(frames) {
         },
         reducedMotion()
           ? 0
-          : Math.round(230 * ({ fast: 0.68, normal: 1, smooth: 1.45 }[pref("anim-speed", "normal")] || 1))
+          : Math.round(155 * ({ fast: 0.68, normal: 1, smooth: 1.45 }[pref("anim-speed", "normal")] || 1))
       );
     } else {
       visualTimer = null;
@@ -643,6 +654,10 @@ function clocks() {
   ]) {
     const active = !state.waiting && !state.result && (preview ? state.turn !== color : state.turn === color);
     let ms = state[color + "_ms"];
+    if (preview && state.seconds) {
+      if (active) ms -= Date.now()-preview.at;
+      else ms = Math.max(0,ms-(preview.at-received)) + state.increment*1000;
+    }
     if (active && !preview) {
       ms -= Date.now() - received;
       if (tab === "game") GameAudio.clock(state, ms, pref("low-time", "on") === "on");
@@ -795,6 +810,7 @@ async function action(fn) {
       .querySelectorAll("[data-mode],#join,#unrealStart")
       .forEach((b) => (b.disabled = offlineShell && b.dataset.mode !== "local"));
     if (state && tab === "game") render();
+    if(dirty && socketRoom) queueMicrotask(refreshRoom);
     tryPremove();
   }
 }
@@ -805,10 +821,12 @@ function play(move) {
       ply = state.moves.length;
     clearVisualQueue();
     preview = previewMove(state, move);
+    preview.at = Date.now();
     selected = "";
     drawBoard();
+    clocks();
     $("status").textContent = state.mode === "bot" ? tr("Компьютер думает…") : tr("Ход отправляется…");
-    GameAudio.predict(state, move, parse(state.fen));
+    try { GameAudio.predict(state, move, parse(state.fen)); } catch (_) {}
     if (pref("haptics", "on") === "on")
       try {
         if (tg?.HapticFeedback?.impactOccurred) tg.HapticFeedback.impactOccurred("light");
@@ -920,9 +938,10 @@ $("resign").onclick = async () => {
   }
 };
 $("claimDraw").onclick = async () => {
-  const id = state.id;
-  if ((await ask("Требовать ничью по правилам")) && state?.id === id && state.claim_draw)
-    action(async () => accept(await api("room/" + id + "/claim-draw", {})));
+  const id = state.id, move = state.claim_move || "", ply = state.moves.length;
+  if ((await ask(tr("Требовать ничью по правилам"), undefined, undefined, move ? tr("Объявить ход")+" "+move : "")) &&
+      state?.id === id && state.moves.length===ply && state.claim_draw)
+    action(async () => accept(await api("room/" + id + "/claim-draw", {move, ply})));
 };
 document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => start(b.dataset.mode)));
 document.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => navigate(b.dataset.tab)));
@@ -2180,6 +2199,12 @@ $("languageSelect").onchange = () => {
   if (!["ru", "en", "uz"].includes(lang) || lang === locale) return;
   try {
     localStorage.setItem("nex-language", lang);
+  } catch {
+    $("languageSelect").value=locale;
+    error(tr("Не удалось сохранить язык"));
+    return;
+  }
+  try {
     sessionStorage.setItem("chess-language-return", JSON.stringify({ tab, id: tab === "game" ? state?.id : "", at: Date.now(), lang }));
   } catch (_) {}
   location.reload();
@@ -2696,6 +2721,7 @@ function syncSocket() {
     ws.onclose = () => {
       if (socket === ws) {
         if (connected) GameAudio.connection(false);
+        dirty = true;
         socket = null;
         socketRetry = Date.now() + reconnectDelay + Math.random() * 250;
         reconnectDelay = Math.min(15000, reconnectDelay * 2);
@@ -2710,6 +2736,23 @@ function syncSocket() {
     socketRetry = Date.now() + 3000;
   }
 }
+let nextBotRetry = 0, retryingBot = false;
+async function recoverBot() {
+  if (retryingBot || busy || tab!=="game" || state?.mode!=="bot" || state.can_move ||
+      state.result || !navigator.onLine || document.hidden || Date.now()<nextBotRetry) return;
+  const id=state.id, ply=state.moves.length;
+  retryingBot=true;
+  try {
+    const s=await api("room/"+id+"/bot-reply",{ply});
+    if(state?.id===id && !busy && !state.result) { error(""); accept(s); }
+  } catch(e) {
+    if(state?.id===id && !state.result) { error(e); await refreshRoom(); }
+  } finally {
+    nextBotRetry=Date.now()+5000;
+    retryingBot=false;
+  }
+}
+setInterval(recoverBot,1500);
 async function refreshRoom() {
   if (!state || busy || polling || tab !== "game" || document.hidden || (!navigator.onLine && !state.device))
     return;
@@ -2726,9 +2769,13 @@ async function refreshRoom() {
       if (s.rematch_room) await followRematch(s.rematch_room);
     }
   } catch (e) {
-    error(e);
+    if (state?.id===id && tab==="game" && generation===version) {
+      error(e);
+      lastPull = Date.now() - 16000;
+    }
   } finally {
     polling = false;
+    if (dirty && !busy) queueMicrotask(refreshRoom);
   }
 }
 setInterval(() => {
@@ -2804,8 +2851,7 @@ function localHome() {
 }
 (async () => {
   try {
-    tg?.ready();
-    tg?.expand();
+    try { tg?.ready(); tg?.expand(); } catch (_) {}
     try {
       tg?.disableVerticalSwipes?.();
     } catch (_) {}
@@ -2836,7 +2882,7 @@ function localHome() {
       sessionStorage.removeItem("nex-resume");
       const from = JSON.parse(saved || "null");
       // Only an immediate, intentional language switch can restore a game.
-      if (from?.lang === locale && Date.now() - from.at < 15000 &&
+      if (from?.lang === locale && Date.now() - from.at < 120000 &&
           performance.getEntriesByType("navigation")[0]?.type === "reload") resume = from;
     } catch (_) {}
     if (resume) {

@@ -626,6 +626,7 @@ const NexAudio = (() => {
   }
   function mute(on) {
     enabled = on;
+    if (!on) window.stopVoice?.();
     try {
       localStorage.setItem("sound", on ? "on" : "off");
     } catch {}

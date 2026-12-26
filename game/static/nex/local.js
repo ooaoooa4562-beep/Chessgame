@@ -4,10 +4,17 @@
 // Only move notation, clocks and terminal facts are persisted on the device.
 const DeviceGame = (() => {
   const key = "chess.device.v3";
-  let memory, ChessRules, live;
+  let memory,
+    ChessRules,
+    live,
+    volatile = false;
   const saved = () => {
+    if (volatile) return memory;
     try {
-      return JSON.parse(localStorage.getItem(key)) || memory || [];
+      const rows = JSON.parse(localStorage.getItem(key));
+      return Array.isArray(rows)
+        ? rows.filter((r) => r && typeof r.id === "string" && Array.isArray(r.line))
+        : memory || [];
     } catch {
       return memory || [];
     }
@@ -17,8 +24,10 @@ const DeviceGame = (() => {
     memory = [row, ...saved().filter((r) => r.id !== row.id)].slice(0, 30);
     try {
       localStorage.setItem(key, JSON.stringify(memory));
+      volatile = false;
     } catch {
-      success("Хранение на устройстве недоступно");
+      if (!volatile) success(tr("Хранение на устройстве недоступно"));
+      volatile = true;
     }
   }
   const isDevice = (id) => !!id?.startsWith("device-");
@@ -62,7 +71,7 @@ const DeviceGame = (() => {
     const m = g.board.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
     if (m.captured)
       g.taken[m.color === "w" ? "white" : "black"].push(
-        m.color === "w" ? m.captured : m.captured.toUpperCase()
+        m.color === "w" ? m.captured : m.captured.toUpperCase(),
       );
     g.san.push(m.san);
     const paths = [uci.slice(0, 4)];
@@ -80,6 +89,34 @@ const DeviceGame = (() => {
     });
     g.line += (g.line ? " " : "") + uci;
   }
+  // Match python-chess has_insufficient_material for timeout and resignation.
+  function insufficient(b, side) {
+    const pieces = b.board().flat().filter(Boolean),
+      own = pieces.filter((p) => p.color === side);
+    if (own.some((p) => "pqr".includes(p.type))) return false;
+    if (own.some((p) => p.type === "n"))
+      return own.length <= 2 && !pieces.some((p) => p.color !== side && !"kq".includes(p.type));
+    if (!own.some((p) => p.type === "b")) return true;
+    const colors = new Set(pieces.filter((p) => p.type === "b").map((p) => b.squareColor(p.square)));
+    return colors.size === 1 && !pieces.some((p) => "pn".includes(p.type));
+  }
+  function drawClaim(game) {
+    const b = game.board;
+    if (b.isThreefoldRepetition()) return ["threefold_repetition", ""];
+    if (b.isDrawByFiftyMoves()) return ["fifty_moves", ""];
+    const seen = new Map();
+    for (const frame of game.frames) {
+      const key = frame.fen.split(" ").slice(0, 4).join(" ");
+      seen.set(key, (seen.get(key) || 0) + 1);
+    }
+    if (+b.fen().split(" ")[4] < 99 && ![...seen.values()].some((n) => n >= 2)) return null;
+    for (const m of b.moves({ verbose: true })) {
+      const parts = m.after.split(" ");
+      if (seen.get(parts.slice(0, 4).join(" ")) >= 2) return ["threefold_repetition", m.lan];
+      if (+parts[4] >= 100 && !m.san.endsWith("#")) return ["fifty_moves", m.lan];
+    }
+    return null;
+  }
   function snapshot(r, verb, data) {
     const game = restore(r),
       b = game.board;
@@ -95,11 +132,7 @@ const DeviceGame = (() => {
         r[clock()] = Math.max(0, r[clock()] - (lastTime - r.stamp));
         if (!r[clock()]) {
           const opponent = b.turn() === "w" ? "b" : "w";
-          const bareKing = b
-            .board()
-            .flat()
-            .every((p) => !p || p.color !== opponent || p.type === "k");
-          finish(bareKing ? "1/2-1/2" : opponent === "w" ? "1-0" : "0-1", "timeout");
+          finish(insufficient(b, opponent) ? "1/2-1/2" : opponent === "w" ? "1-0" : "0-1", "timeout");
         }
       }
       r.stamp = lastTime;
@@ -116,13 +149,20 @@ const DeviceGame = (() => {
         else if (
           b.isThreefoldRepetition() &&
           game.frames.filter(
-            (f) => f.fen.split(" ").slice(0, 4).join(" ") === b.fen().split(" ").slice(0, 4).join(" ")
+            (f) => f.fen.split(" ").slice(0, 4).join(" ") === b.fen().split(" ").slice(0, 4).join(" "),
           ).length >= 5
         )
           finish("1/2-1/2", "fivefold_repetition");
-      } else if (!r.result && verb === "resign") finish(b.turn() === "w" ? "0-1" : "1-0", "resign");
-      else if (!r.result && verb === "claim-draw" && (b.isThreefoldRepetition() || b.isDrawByFiftyMoves()))
-        finish("1/2-1/2", b.isThreefoldRepetition() ? "threefold_repetition" : "fifty_moves");
+      } else if (!r.result && verb === "resign")
+        finish(
+          insufficient(b, b.turn() === "w" ? "b" : "w") ? "1/2-1/2" : b.turn() === "w" ? "0-1" : "1-0",
+          "resign",
+        );
+      else if (!r.result && verb === "claim-draw") {
+        const claim = drawClaim(game);
+        if (!claim || claim[1] !== (data?.move || "")) throw Error(tr("Нет основания требовать ничью"));
+        finish("1/2-1/2", claim[0]);
+      }
       store(r);
     }
     if (verb === "replay") {
@@ -140,12 +180,13 @@ const DeviceGame = (() => {
         "Black",
         "Black",
         "TimeControl",
-        r.seconds ? r.seconds + "+" + r.increment : "-"
+        r.seconds ? r.seconds + "+" + r.increment : "-",
       );
       return { pgn: b.pgn(), frames: game.frames };
     }
     if (verb === "analysis") return { items: [] };
     const moves = r.result ? [] : b.moves({ verbose: true });
+    const claim = !r.result && drawClaim(game);
     return {
       ...r,
       device: true,
@@ -164,7 +205,8 @@ const DeviceGame = (() => {
       moves: game.san.slice(),
       last: r.line.at(-1) || "",
       frames: game.frames.slice(-2),
-      claim_draw: !r.result && (b.isThreefoldRepetition() || b.isDrawByFiftyMoves()),
+      claim_draw: !!claim,
+      claim_move: claim?.[1] || "",
       duration_ms: (r.end || lastTime) - r.started,
       rematch_room: r.rematch_room || "",
       rated: false,
@@ -173,7 +215,7 @@ const DeviceGame = (() => {
   async function handle(path, data) {
     if (!ChessRules) {
       try {
-        ChessRules = (await import("./chess.js?v=3")).Chess;
+        ChessRules = (await import("./chess.js?v=4")).Chess;
       } catch {
         throw Error(tr("Загрузи игру один раз с интернетом"));
       }
@@ -186,7 +228,11 @@ const DeviceGame = (() => {
       store(r);
     }
     const j = snapshot(r, verb, data);
-    GameAudio.response(path, data, j);
+    try {
+      GameAudio.response(path, data, j);
+    } catch (e) {
+      console.warn("Audio event", e.name);
+    }
     return j;
   }
   function refresh() {

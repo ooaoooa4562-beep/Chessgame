@@ -310,6 +310,8 @@ function showResult(s) {
     tr(s.rematch_offer === "incoming" ? "Принять реванш" : s.rematch_room ? "Открыть реванш" : "Реванш")
   );
   $("resultSave").replaceChildren(symbol("download", 17), tr("Сохранить PGN"));
+  $("resultAnalysis").replaceChildren(symbol("analysis",17),tr("Анализ партии"));
+  $("resultNew").replaceChildren(symbol("play",16),tr("Новая партия"));
   dialog.showModal();
   GameAudio.result(s);
 }
@@ -341,7 +343,7 @@ function setupDesk() {
   $("plyLive").onclick = closeTimeline;
   document.addEventListener("keydown", (event) => {
     if (!wideDesk.matches || tab !== "game" || event.altKey || event.ctrlKey || event.metaKey ||
-        event.shiftKey || document.querySelector("dialog[open]") ||
+        event.shiftKey || event.target.closest("#board .sq") || document.querySelector("dialog[open]") ||
         event.target.closest("input,select,textarea,[contenteditable=true]")) return;
     const action = { KeyF: "flip", KeyM: "gameSound", KeyZ: "focusGame",
       ArrowLeft: "plyPrev", ArrowRight: "plyNext", Home: "plyFirst", End: "plyLive", Escape: "plyLive" }[event.code];
@@ -398,7 +400,7 @@ async function viewPly(index) {
   const version = ++timelineVersion;
   try {
     if (pastLine?.id !== id || pastLine.count !== moves.length) {
-      const { Chess } = await import("./chess.js?v=3");
+      const { Chess } = await import("./chess.js?v=4");
       if (version !== timelineVersion || busy || drag || tab !== "game" || state.id !== id ||
           state.moves.length !== moves.length) return;
       const game = new Chess();

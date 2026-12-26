@@ -39,6 +39,27 @@ class TelegramError(Exception):
         self.reason = reason
 
 
+def api_error(method, data, status=None):
+    """Map only known Telegram responses. Never store a token, URL or raw response."""
+    if not isinstance(data, dict):
+        data = {}
+    code = status or data.get("error_code")
+    retry = None
+    if code == 429 and isinstance(data.get("parameters"), dict):
+        seconds = data["parameters"].get("retry_after")
+        if type(seconds) is int and seconds > 0:
+            retry = seconds
+    description = str(data.get("description", "")).lower()
+    reason = ""
+    if code == 403 and "bot was blocked by the user" in description:
+        reason = "blocked"
+    elif "chat not found" in description or "can't initiate conversation" in description:
+        reason = "no_chat"
+    elif "user is deactivated" in description:
+        reason = "inactive"
+    return TelegramError(method + ": Telegram API error", code, retry, reason)
+
+
 def bot(method, **data):
     token = os.getenv("BOT_TOKEN", "").strip()
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
@@ -63,30 +84,15 @@ def bot(method, **data):
             else 4,
         ) as response:
             result = json.loads(response.read())
-        if result.get("ok"):
+        if isinstance(result, dict) and result.get("ok"):
             return result.get("result")
-        raise TelegramError(method + ": Telegram API error")
+        raise api_error(method, result)
     except HTTPError as exc:
-        # Never print arbitrary response text, exception URLs, or tokens.
-        retry_after = None
-        reason = ""
         try:
-            error = json.loads(exc.read(8192))
-            if exc.code == 429:
-                value = error.get("parameters", {}).get("retry_after")
-                if type(value) is int and value > 0:
-                    retry_after = value
-            description = str(error.get("description", "")).lower()
-            for phrase, label in (("bot was blocked", "blocked"),
-                                  ("chat not found", "no_chat"),
-                                  ("can't initiate conversation", "no_chat"),
-                                  ("user is deactivated", "inactive")):
-                if phrase in description:
-                    reason = label
-                    break
-        except (ValueError, TypeError, AttributeError, OSError):
-            pass
-        raise TelegramError(method + ": HTTP " + str(exc.code), exc.code, retry_after, reason) from None
+            data = json.loads(exc.read(8192))
+        except (ValueError, OSError):
+            data = {}
+        raise api_error(method, data, exc.code) from None
     except (socket.timeout, TimeoutError):
         raise TelegramError(method + ": network timeout") from None
     except URLError as exc:
@@ -119,7 +125,7 @@ def register():
             "setWebhook",
             url=url,
             secret_token=webhook_secret(),
-            allowed_updates=["message", "callback_query", "pre_checkout_query"],
+            allowed_updates=["my_chat_member", "message", "callback_query", "pre_checkout_query"],
             max_connections=4,
             drop_pending_updates=False,
         )
@@ -267,6 +273,15 @@ def language(user):
 
 
 def process(update):
+    membership = update.get("my_chat_member")
+    if isinstance(membership, dict):
+        chat = membership.get("chat") or {}
+        uid = chat.get("id")
+        status = (membership.get("new_chat_member") or {}).get("status")
+        if chat.get("type") == "private" and type(uid) is int and 0 < uid < 2**63 and status in ("kicked", "member"):
+            broadcasts.record(uid, "blocked" if status == "kicked" else "unblocked",
+                              chat, update.get("update_id"), membership.get("date"))
+        return
     q = update.get("pre_checkout_query")
     if isinstance(q, dict):
         bot(
@@ -286,7 +301,7 @@ def process(update):
         chat = msg.get("chat") or {}
         value = callback.get("data", "")
         if uid and chat.get("type") == "private" and chat.get("id") == uid:
-            if broadcasts.callback(uid, callback):
+            if broadcasts.callback(uid, callback, update.get("update_id")):
                 return
         if (
             uid

@@ -1,3 +1,4 @@
+from broadcasts import admin as notices
 from django.urls import path
 from game import (
     views,
@@ -11,6 +12,10 @@ from game import (
 )
 
 urlpatterns = [
+    path("api/admin/notifications", notices.users),
+    path("api/admin/notifications/users/<int:uid>", notices.history),
+    path("api/admin/notifications/campaigns", notices.campaigns),
+    path("api/admin/notifications/campaigns/<uuid:code>", notices.details),
     path("", views.home),
     path("chess-sw.js", views.worker),
     path("offline/", views.offline),
@@ -26,6 +31,7 @@ urlpatterns = [
     path("api/join", views.join),
     path("api/room/<uuid:code>", views.room),
     path("api/room/<uuid:code>/move", views.move),
+    path("api/room/<uuid:code>/bot-reply", views.resume_bot),
     path("api/room/<uuid:code>/resign", views.resign),
     path("api/room/<uuid:code>/claim-draw", views.claim_draw),
     path("api/history", views.history),
