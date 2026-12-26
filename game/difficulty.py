@@ -1,50 +1,49 @@
-"""Public strength scale. Old Room.level values and clients keep their profiles."""
+"""Public strength scale. Preserve legacy room IDs and labels."""
+
 from bisect import bisect_right
-from pathlib import Path
-import os
 
 from . import bot_strategy, enormous
 
-# Milestone: name, Stockfish skill, maximum search time, depth cap (0 = time only).
-MILESTONES = {
-    1: ("Новичок", 0, 0.05, 1),
-    10: ("Любитель", 2, 0.10, 3),
-    20: ("Средний", 5, 0.30, 6),
-    30: ("Опытный", 8, 0.50, 9),
-    40: ("Эксперт", 12, 1.0, 12),
-    50: ("Мастер", 16, 2.0, 16),
-    60: ("Кошмар", 19, 3.0, 20),
-    70: ("Непредсказуемый", 20, 4.0, 0),
-    80: ("Невозможный", 20, 5.0, 0),
-    90: ("GrandMaster", 20, 8.0, 0),
-    95: ("Titan", 20, 12.0, 0),
-    100: ("Absolute", 20, 15.0, 0),
-    101: ("NEXUS", 20, 18.0, 0),
+# Public labels remain stable for existing rooms.
+LABELS = {
+    1: "Новичок",
+    10: "Любитель",
+    20: "Средний",
+    30: "Опытный",
+    40: "Эксперт",
+    50: "Мастер",
+    60: "Кошмар",
+    70: "Непредсказуемый",
+    80: "Невозможный",
+    90: "GrandMaster",
+    95: "Titan",
+    100: "Absolute",
+    101: "NEXUS",
+    120: "Pulse",
+    140: "Orbit",
+    160: "Zenith",
+    180: "Apex",
+    190: "Omega",
+    enormous.LEVEL: "Enormous",
 }
-STEPS = tuple(MILESTONES)
-# New games are stored in a separate range in the existing small integer field.
+STEPS = tuple(LABELS)
 OFFSET = 1000
 DEMO_LIMIT = 0.65
 
 
 def profile(value):
-    if value == enormous.LEVEL:
-        return "Enormous", 20, enormous.SEARCH_SECONDS, None
-    i = bisect_right(STEPS, value) - 1
-    start = STEPS[i]
-    label, skill, seconds, depth = MILESTONES[start]
-    if value != start:
-        end = STEPS[i + 1]
-        _, target_skill, target_seconds, target_depth = MILESTONES[end]
-        fraction = (value - start) / (end - start)
-        skill = round(skill + fraction * (target_skill - skill))
-        seconds = round(seconds + fraction * (target_seconds - seconds), 3)
-        if depth:
-            depth = round(depth + fraction * ((target_depth or 30) - depth))
-    return label, skill, seconds, depth or None
+    """Label, strength, wall-clock ceiling, iterative depth limit."""
+    if type(value) is not int or not 1 <= value <= enormous.LEVEL:
+        raise ValueError("Invalid strength")
+    label = LABELS[STEPS[bisect_right(STEPS, value) - 1]]
+    seconds = 0.02 + (enormous.SEARCH_SECONDS - 0.02) * (value - 1) / (
+        enormous.LEVEL - 1
+    )
+    return label, value, round(seconds, 4), 1 + value // 25
 
 
-PROFILES = {n: profile(n) for n in (*range(1, 102), enormous.LEVEL)}
+PROFILES = {n: profile(n) for n in range(1, enormous.LEVEL + 1)}
+MILESTONES = {n: PROFILES[n] for n in STEPS}
 
 
 def resolve(data, legacy):
@@ -99,16 +98,3 @@ BOOK = bot_strategy.build_book(_LINES)
 
 def opening(board):
     return bot_strategy.opening(board, BOOK)
-
-
-def configure_engine(engine):
-    # This instance shares the container with the analysis engine and Django.
-    try:
-        size = int(os.getenv("BOT_HASH_MB", "16"))
-    except ValueError:
-        size = 16
-    options = {"Threads": 1, "Hash": max(16, min(size, 64))}
-    tables = Path(os.getenv("SYZYGY_PATH") or "/opt/syzygy")
-    if "SyzygyPath" in engine.options and (tables / "KQvK.rtbw").is_file():
-        options.update(SyzygyPath=str(tables.resolve()), SyzygyProbeLimit=4)
-    engine.configure(options)

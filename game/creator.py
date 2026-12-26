@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 import chess.engine
 from .admin_access import OWNER, is_owner, switch_enabled
+from . import difficulty, enormous
 from .models import Room, AdminAudit
 from .realtime import notify
 from .results import playing_rated, finish
@@ -79,11 +80,13 @@ def hint(request, code):
         if r.result:
             return err("Game ended", 409)
         try:
-            move = engine_reply(r, b, level=21, max_budget=2.0)
+            move = engine_reply(
+                r, b, level=difficulty.OFFSET + enormous.LEVEL, max_budget=2.0
+            )
         except (OSError, chess.engine.EngineError, TimeoutError):
-            return err("Stockfish unavailable", 503)
+            return err("Vektor unavailable", 503)
         if move is None or move not in b.legal_moves:
-            return err("Stockfish unavailable", 503)
+            return err("Vektor unavailable", 503)
         if friend_training(r) and not r.assisted:
             r.assisted = True
             r.save(update_fields=["assisted"])

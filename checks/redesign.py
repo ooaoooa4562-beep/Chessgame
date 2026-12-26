@@ -61,21 +61,22 @@ def themes(s):
         p.locator("#levelRange").press("ArrowRight")
         assert p.locator("#level").input_value() == "91"
         p.locator("#levelRange").press("End")
-        bonus = p.locator('[data-picker="level"] .bonus-level')
-        assert bonus.is_visible() and p.locator("#level").input_value() == "100"
-        bonus.click()
-        assert p.locator("#level").input_value() == "101"
+        assert p.locator("#level").input_value() == "200"
+        assert p.is_visible("#unrealStart")
+        p.fill("#levelNumber", "157")
+        assert p.locator("#levelRange").input_value() == "157"
+        assert p.locator("#level").input_value() == "157"
+        assert not p.is_visible("#unrealStart")
         shot(p, "strength-" + lang)
         if lang != "ru":
             p.select_option("#level", "90")
-            assert not bonus.is_visible()
         p.select_option("#botColor", "black")
         p.click("[data-mode=bot]")
         p.wait_for_function("state?.mode==='bot' && !busy && state.moves.length===1")
         assert p.evaluate(
             "state.color==='black' && state.turn==='black' && state.seconds===240 && state.increment===3"
         )
-        assert p.evaluate("state.difficulty") == (101 if lang == "ru" else 90)
+        assert p.evaluate("state.difficulty") == (157 if lang == "ru" else 90)
         assert p.evaluate("!state.grandmaster")
         shot(p, "black-" + lang)
         if lang != "ru":
@@ -94,7 +95,8 @@ def unreal(s):
     p.click("#botOptions summary")
     p.select_option("#level", "100")
     assert not p.is_visible("#unrealStart")
-    p.click('[data-picker="level"] .bonus-level')
+    p.select_option("#level", "200")
+    p.locator("#unrealStart").scroll_into_view_if_needed()
     assert p.is_visible("#unrealStart")
     assert p.inner_text("#unrealClock") == "3+1"
     assert p.evaluate("""() => {

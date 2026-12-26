@@ -9,7 +9,7 @@ from .models import Profile, Friendship, Room
 from . import competition, results
 from .realtime import notify
 from .admin_access import switch_enabled, blocked
-from .views import player, body, err, payload, board, clock, tick
+from .views import player, body, err, payload, board, clock, tick, bot_name
 
 
 def me(request):
@@ -301,11 +301,19 @@ def rematch(request, code):
             if blocked(r.white) or blocked(r.black):
                 return err("Account restricted", 403)
             swap = r.mode in ("friend", "match")
+            white_name, black_name = r.white_name, r.black_name
+            if swap:
+                white_name, black_name = black_name, white_name
+            elif r.mode == "bot":
+                if r.white == "engine":
+                    white_name = bot_name(r.level)
+                else:
+                    black_name = bot_name(r.level)
             new = Room.objects.create(
                 white=r.black if swap else r.white,
                 black=r.white if swap else r.black,
-                white_name=r.black_name if swap else r.white_name,
-                black_name=r.white_name if swap else r.black_name,
+                white_name=white_name,
+                black_name=black_name,
                 mode=r.mode,
                 level=r.level,
                 seconds=r.seconds,
@@ -324,7 +332,7 @@ def rematch(request, code):
                     bot_opening(new)
                 except (OSError, chess.engine.EngineError, TimeoutError):
                     transaction.set_rollback(True)
-                    return err("Stockfish недоступен", 503)
+                    return err("Vektor недоступен", 503)
             r.rematch_room = new.id
             r.rematch_by = ""
         r.save(update_fields=["rematch_by", "rematch_room"])

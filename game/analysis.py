@@ -1,12 +1,13 @@
-"""Bounded, on-demand Stockfish analysis of completed participant games."""
+"""Bounded, on-demand Vektor analysis of completed participant games."""
 
-import math, os, threading
+import math, threading
 import chess
 import chess.engine
 from django.core.cache import cache
 from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
+from . import vektor
 from .models import Room, MoveAnalysis
 from .results import playing_rated
 from .views import player, body, err, parse_move
@@ -37,57 +38,48 @@ def classify(loss, best, played, same, forced, sacrifice):
 
 
 def analyze(b, move, deep=False):
-    with chess.engine.SimpleEngine.popen_uci(
-        os.getenv("STOCKFISH_PATH", "/usr/games/stockfish"), timeout=5
-    ) as e:
-        e.configure({"Threads": 1, "Hash": 16})
-        turn = b.turn
-        limit = chess.engine.Limit(time=0.8 if deep else 0.25, depth=19 if deep else 14)
-        best = e.analyse(b, limit)
-        chosen = best["pv"][0]
-        played = best if chosen == move else e.analyse(b, limit, root_moves=[move])
-        best_cp = best["score"].pov(turn).score(mate_score=100000)
-        played_cp = played["score"].pov(turn).score(mate_score=100000)
-        loss = max(0, best_cp - played_cp)
-        piece = b.piece_at(move.from_square)
-        victim = b.piece_at(move.to_square)
-        best_san = b.san(chosen)
-        played_san = b.san(move)
-        after = b.copy(stack=False)
-        after.push(move)
-        # Deliberately conservative sacrifice hint: piece is attacked, undefended,
-        # worth at least three pawns, and capture material is smaller.
-        sacrifice = bool(
-            piece
-            and MATERIAL[piece.piece_type] >= 3
-            and (
-                not victim
-                or MATERIAL[piece.piece_type] > MATERIAL[victim.piece_type] + 1
-            )
-            and after.is_attacked_by(not turn, move.to_square)
-            and not after.is_attacked_by(turn, move.to_square)
-        )
-        pv = best.get("pv", [])[:5]
-        return {
-            "best": best_san,
-            "played": played_san,
-            "best_uci": chosen.uci(),
-            "pv": [m.uci() for m in pv],
-            "best_cp": best_cp,
-            "played_cp": played_cp,
-            "loss": loss,
-            "white_cp": played_cp if turn else -played_cp,
-            "classification": classify(
-                loss,
-                best_cp,
-                played_cp,
-                chosen == move,
-                b.legal_moves.count() == 1,
-                sacrifice,
-            ),
-            "accuracy": round(100 * math.exp(-min(loss, 3000) / 180), 1),
-            "depth": played.get("depth", 0),
-        }
+    best, played = vektor.review(b, move, deep)
+    turn = b.turn
+    chosen = best.moves[0]
+    best_cp, played_cp = best.value, played.value
+    loss = max(0, best_cp - played_cp)
+    piece = b.piece_at(move.from_square)
+    victim = b.piece_at(move.to_square)
+    best_san = b.san(chosen)
+    played_san = b.san(move)
+    after = b.copy(stack=False)
+    after.push(move)
+    # Deliberately conservative sacrifice hint: piece is attacked, undefended,
+    # worth at least three pawns, and capture material is smaller.
+    sacrifice = bool(
+        piece
+        and MATERIAL[piece.piece_type] >= 3
+        and (not victim or MATERIAL[piece.piece_type] > MATERIAL[victim.piece_type] + 1)
+        and after.is_attacked_by(not turn, move.to_square)
+        and not after.is_attacked_by(turn, move.to_square)
+    )
+    pv = best.moves[:5]
+    return {
+        "best": best_san,
+        "played": played_san,
+        "best_uci": chosen.uci(),
+        "pv": [m.uci() for m in pv],
+        "best_cp": best_cp,
+        "played_cp": played_cp,
+        "loss": loss,
+        "white_cp": played_cp if turn else -played_cp,
+        "classification": classify(
+            loss,
+            best_cp,
+            played_cp,
+            chosen == move,
+            b.legal_moves.count() == 1,
+            sacrifice,
+        ),
+        "accuracy": round(100 * math.exp(-min(loss, 3000) / 180), 1),
+        "depth": played.depth,
+        "engine": "Vektor",
+    }
 
 
 def accessible(uid, code):
@@ -235,9 +227,11 @@ def retry_move(request, code):
         {
             "correct": correct,
             "fen": b.fen(),
-            "message": "Отлично! Это лучший ход по сохранённому анализу."
-            if correct
-            else "Это допустимый ход, но не найденный движком лучший. Попробуй ещё.",
+            "message": (
+                "Отлично! Это лучший ход по сохранённому анализу."
+                if correct
+                else "Это допустимый ход, но не найденный движком лучший. Попробуй ещё."
+            ),
         }
     )
 

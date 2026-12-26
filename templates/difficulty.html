@@ -4,7 +4,7 @@
       <label for="{{ picker }}">Уровень ИИ</label>
       <select id="{{ picker }}">
         {% for level, config in bot_levels.items %}
-        <option value="{{ level }}" data-cap="{{ config.2|stringformat:"g" }}"{% if level == 10 %} selected{% endif %}{% if level == 101 %} hidden disabled{% endif %}>{{ level }} · {{ config.0 }}</option>
+        <option value="{{ level }}" data-cap="{{ config.2|stringformat:"g" }}"{% if level == 10 %} selected{% endif %}>{{ level }} · {{ config.0 }}</option>
         {% endfor %}
       </select>
     </div>
@@ -17,12 +17,12 @@
   </div>
   <div class="strength-scale">
     <span>1</span>
-    <input id="{{ picker }}Range" type="range" min="1" max="100" step="1" value="10" aria-label="Уровень ИИ">
-    <span>100</span>
+    <input id="{{ picker }}Range" type="range" min="1" max="200" step="1" value="10" aria-label="Уровень ИИ">
+    <span>200</span>
   </div>
   <div class="strength-foot">
     <output for="{{ picker }}Range"></output>
-    <button type="button" class="bonus-level" hidden aria-pressed="false">101 · NEXUS</button>
+    <input id="{{ picker }}Number" type="number" inputmode="numeric" min="1" max="200" step="1" value="10" aria-label="Уровень ИИ">
   </div>
   {% if picker == "level" %}
   <button id="unrealStart" type="button" hidden disabled>

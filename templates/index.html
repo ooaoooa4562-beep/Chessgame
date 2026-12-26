@@ -4,26 +4,26 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#f6f5ef">
-    <meta name="description" content="Chess · Play, solve daily chess puzzles and review your games with Stockfish.">
+    <meta name="description" content="Chess · Play, solve daily chess puzzles and review your games with Vektor.">
     <title>Chess</title>
-    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=7">
+    <link rel="icon" type="image/svg+xml" href="/static/nex/mark.svg?v=8">
     <script>
       if (navigator.onLine && (/tgWebApp/i.test(location.hash) || window.TelegramWebviewProxy)) {
         document.write('<script src="https://telegram.org/js/telegram-web-app.js"><\/script>');
       }
     </script>
     <link rel="stylesheet" href="/static/nex/board.css?v=3" />
-    <link rel="stylesheet" href="/static/nex/pro.css?v=7" />
-    <script defer src="/static/nex/icons.js?v=7"></script>
-    <script defer src="/static/nex/languages.js?v=7"></script>
-    <script defer src="/static/nex/pro.js?v=7"></script>
+    <link rel="stylesheet" href="/static/nex/pro.css?v=8" />
+    <script defer src="/static/nex/icons.js?v=8"></script>
+    <script defer src="/static/nex/languages.js?v=8"></script>
+    <script defer src="/static/nex/pro.js?v=8"></script>
     <link rel="stylesheet" href="/static/nex/mixer.css?v=3" />
-    <script defer src="/static/nex/soundbank.js?v=7"></script>
-    <script defer src="/static/nex/audio-engine.js?v=7"></script>
+    <script defer src="/static/nex/soundbank.js?v=8"></script>
+    <script defer src="/static/nex/audio-engine.js?v=8"></script>
     <script defer src="/static/nex/audio-events.js?v=3"></script>
-    <script defer src="/static/nex/studio.js?v=7"></script>
+    <script defer src="/static/nex/studio.js?v=8"></script>
     <script defer src="/static/nex/local.js?v=3"></script>
-    <script defer src="/static/nex/app.js?v=7"></script>
+    <script defer src="/static/nex/app.js?v=8"></script>
     <script defer src="/static/nex/voice.js?v=1"></script>
   </head>
   <body {% if offline %}data-offline="1"{% endif %} data-csrf="{{ csrf }}" data-bot="{{ bot_username }}">
@@ -35,7 +35,7 @@
     </script>
     <header>
       <div class="bar">
-        <button id="brand"><img src="/static/nex/mark.svg?v=7" width="38" height="38" alt="">Chess</button>
+        <button id="brand"><img src="/static/nex/mark.svg?v=8" width="38" height="38" alt="">Chess</button>
         <nav aria-label="Навигация">
           <button data-tab="home" class="active">Играть</button>
           <button data-tab="learn">Задачи</button>
@@ -70,7 +70,7 @@
             <div class="play-card">
               <div class="play-title">
                 <div><h1>Новая партия</h1><button id="joinOpen">Войти по коду</button></div>
-                <img src="/static/nex/gambit.svg?v=7" width="220" height="132" alt="">
+                <img src="/static/nex/gambit.svg?v=8" width="220" height="132" alt="">
               </div>
               <div class="strip clock-title"><span id="pool"></span><label id="ratingOption" hidden><input id="rated" type="checkbox"> Рейтинговая</label></div>
               <div id="presets" aria-label="Контроль времени">
@@ -117,7 +117,7 @@
                   <span class="symbol"></span><strong>С другом</strong><span>Закрытая комната</span>
                 </button>
                 <button data-mode="bot">
-                  <span class="symbol"></span><strong>Компьютер</strong><span id="botSubtitle">Stockfish</span>
+                  <span class="symbol"></span><strong>Компьютер</strong><span id="botSubtitle">Vektor</span>
                 </button>
                 <button data-mode="local">
                   <span class="symbol"></span><strong>На двоих</strong><span>Одно устройство</span>
@@ -160,7 +160,7 @@
               <small id="botGoal" class="muted" hidden></small>
               <div id="status" class="status" aria-live="polite"></div>
             </div>
-            <div id="creatorControls" class="panel stack" hidden><strong>Тренировка</strong><button id="creatorHint">Подсказка</button><button id="creatorWin">Автоматическая победа (демо)</button><small id="creatorFeedback" role="status"></small></div><div id="coachConsent" class="panel" hidden><label><input type="checkbox" id="coachAllow"> Разрешить создателю подсказки Stockfish в этой тренировочной партии</label><small>Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.</small></div><div id="assistanceNotice" class="panel" role="status" hidden></div>
+            <div id="creatorControls" class="panel stack" hidden><strong>Тренировка</strong><button id="creatorHint">Подсказка</button><button id="creatorWin">Автоматическая победа (демо)</button><small id="creatorFeedback" role="status"></small></div><div id="coachConsent" class="panel" hidden><label><input type="checkbox" id="coachAllow"> Разрешить создателю подсказки Vektor в этой тренировочной партии</label><small>Разрешения можно отозвать в любой момент. Партия с помощью ИИ не учитывается в статистике.</small></div><div id="assistanceNotice" class="panel" role="status" hidden></div>
             <div id="autoControls" class="panel" hidden>
               <strong>Автоигра · Bot vs Bot</strong>
               <div class="row"><button id="autoPause">Продолжить</button></div>
@@ -312,7 +312,7 @@
         </div>
         <div class="review-notes">
           <div class="panel">
-            <h3>Анализ Stockfish</h3>
+            <h3>Анализ партии</h3>
             <div id="analysisStatus" class="muted">Выбери ход для анализа.</div>
             <button id="compareMove" hidden>Сравнить ходы</button>
             <div class="row"><button id="analyzeMove">Анализировать ход</button><button id="deepAnalyze">Глубокий анализ</button></div>

@@ -27,6 +27,7 @@
 !requirements.txt
 !templates/
 !templates/index.html
+!templates/difficulty.html
 **/__pycache__/
 **/*.pyc
 **/*.sqlite3

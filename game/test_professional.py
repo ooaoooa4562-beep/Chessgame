@@ -3,8 +3,6 @@ import json
 import os
 import time
 from datetime import timedelta
-from pathlib import Path
-from unittest import skipUnless
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -15,7 +13,7 @@ from django.test import TestCase, TransactionTestCase, Client
 from django.utils import timezone
 
 from .models import Profile, RatingChange, Room
-from .views import BOT_LEVELS, close_bot, engine_reply, finish_move, payload
+from .views import BOT_LEVELS, engine_reply, finish_move, payload
 
 
 def post(client, path, **data):
@@ -177,12 +175,7 @@ class ProfessionalTests(TestCase):
         self.assertEqual(a.get("/api/profile").json()["streak"], 1)
         self.assertEqual(a.get("/api/" + previous + "/analysis").status_code, 200)
 
-    @skipUnless(
-        Path(os.getenv("STOCKFISH_PATH", "/usr/games/stockfish")).is_file(),
-        "Stockfish unavailable",
-    )
     def test_every_engine_level_in_real_position(self):
-        self.addCleanup(close_bot)
         board = chess.Board()
         board.push_uci("e2e4")
         for level in BOT_LEVELS:

@@ -1,4 +1,4 @@
-"""Real ASGI and disposable data. On Windows, use a subprocess-capable event loop for Stockfish."""
+"""Real ASGI and disposable data."""
 
 import hmac
 import json
@@ -189,7 +189,7 @@ class Session:
         )
         browser_context.set_default_timeout(18000)
         if http_only:
-            browser_context.route_web_socket("**/ws/**", lambda ws: ws.close())
+            browser_context.add_init_script('Object.defineProperty(window, "WebSocket", {value: undefined})')
         if uid:
             signed = init_data(self.token, uid, name)
             # Stub only the host bridge. Django validates the genuine HMAC format.

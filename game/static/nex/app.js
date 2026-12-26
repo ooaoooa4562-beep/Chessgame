@@ -829,6 +829,7 @@ function play(move) {
   });
 }
 function start(mode, opening = "", unreal = false) {
+  if (mode === "bot" && $("level").value === "200") unreal = true;
   action(async () => {
     const custom = $("customTime"),
       seconds = custom.value ? Math.round(Number(custom.value) * 60) : Number($("time").value);
@@ -2480,7 +2481,7 @@ async function adminRefresh() {
       data.system.database +
       " · " +
       data.system.channel +
-      " · Stockfish " +
+      " · Vektor " +
       tr(data.system.engine ? "доступен" : "недоступен");
     fillAdminSelect("adminAction", data.actions);
     const metrics = $("adminMetrics");
@@ -2888,7 +2889,7 @@ function updateCreatorControls() {
   const notice = $("assistanceNotice");
   notice.hidden = !(state?.mode === "friend" && (state.assisted || state.coach_allowed));
   notice.textContent = tr(
-    state?.assisted ? "Тренировочная партия с помощью ИИ · вне статистики" : "Подсказки Stockfish разрешены"
+    state?.assisted ? "Тренировочная партия с помощью ИИ · вне статистики" : "Подсказки Vektor разрешены"
   );
   if (ownerReady && friend && !state.coach_allowed)
     $("creatorFeedback").textContent = tr("Нужно согласие соперника");

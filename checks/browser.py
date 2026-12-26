@@ -1,4 +1,4 @@
-"""Browser regression against real ASGI, DB, Stockfish and isolated identities."""
+"""Browser regression against real ASGI, DB, Vektor and isolated identities."""
 
 from time import sleep
 from .session import running, OUTPUT
@@ -116,7 +116,7 @@ def mobile(s):
     p.wait_for_function("run?.finished || !run")
     p.context.close()
     print(
-        "Touch, illegal drop, checkmate, PGN, Stockfish, replay, rematch, profile, Rush OK"
+        "Touch, illegal drop, checkmate, PGN, Vektor, replay, rematch, profile, Rush OK"
     )
 
 
