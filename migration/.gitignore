@@ -1,0 +1,10 @@
+.tgcloud/
+node_modules/
+dist/
+tgcloud/lib/chess.js
+tgcloud/lib/chess.LICENSE.txt
+tgcloud/lib/puzzle-data.js
+restore-stage/
+*.chess-private.json
+*.chess-private.zip
+*.sqlite

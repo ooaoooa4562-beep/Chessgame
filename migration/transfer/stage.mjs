@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const dir=path.dirname(fileURLToPath(import.meta.url));
+import {writeStage} from './write-stage.mjs';
+const target=Number(process.argv[2]);
+const out=path.resolve(dir,'../restore-stage');
+if(fs.existsSync(out))throw Error('Stage directory already exists. Refusing to overwrite it or change its bot.');
+writeStage(out,target);
+console.log('Built isolated importer. No data copied. Nothing deployed.');
