@@ -57,3 +57,18 @@ This only builds restore-stage/ locally. It does not copy the private archive, c
 For a separately authorized test deployment, link the generated folder only to that test bot and inspect CLI status before deployment. The platform may change the webhook on push. Apply the schema separately on the test bot. Open its Mini App as the owner and choose restore.chess-private.json from private storage. Do not use a production bot or a public file host. A retry must supply the identical file. Each chunk is checked against the destination. The importer requires an empty target on first use, refuses conflicting data, and seals a completed transfer. Keep the test bot private and remove the isolated restore endpoint after verification.
 
 No source snapshot is current indefinitely. Before a production cutover, close the write gap and compare current subscription, blocking, room, profile and game totals. Do not use a stale snapshot to resume deliveries.
+
+## Windows assistant for an empty test bot
+
+Use a fresh Telegram test bot in BotFather. Run in the migration folder of a clean checkout of this branch. The setup uses the pinned official TGCloud CLI and a new folder under restore-stage/. A project linked in a containing directory will cause the assistant to stop.
+
+```powershell
+npm.cmd ci --ignore-scripts
+npm.cmd run test-bot
+```
+
+The assistant builds and runs tests before prompting. Only paste the **test bot CLI access token** into the official CLI hidden prompt. Do not supply the bot API token. Do not paste credentials into chat, arguments or the repository.
+
+The assistant verifies the linked app against the known production ID, requires zero modules and revision zero, runs the local restore endpoint's identify action in TGCloud and asks for a local schema dry run. It requires an exact @username confirmation before publishing. Enter alone cancels. It rechecks the link and revision before push. It applies only safe database changes and prints another dry run for review. If the CLI cannot establish identity or a check fails, stop and inspect the output. Never force-push or bypass a failed check.
+
+Only the isolated, owner-only restore app is staged. No game handlers, source database or private archive are sent by the assistant. After a successful test deployment, check the migration results and open the Mini App under the verified owner account. Private data upload requires a separate file selection and confirmation. Keep the local folder path for that bot. If interrupted after push, inspect that same project and its pending migration rather than repeating setup on a used bot.
