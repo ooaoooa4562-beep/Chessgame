@@ -29,6 +29,12 @@ The checker reads status, inspects the webhook without printing the URL and runs
 
 A CHESS_CHECK_OK result covers only those checks. The command never pushes, syncs a webhook, applies schema changes or imports a private archive. Reconcile the latest Neon state and prepare rollback before switching traffic. The isolated importer and test-bot setup below are optional separate tools and are excluded from this single-bot path.
 
+### Prepare the database on the same linked bot
+
+From migration run `npm.cmd run prepare-main`. This repeats the probe, requires the expected app and an in-sync webhook with no pending updates, and previews the local schema with the pinned CLI. It temporarily installs the repository schema in the linked scaffold and restores the original before the prompt. Run on a volume supporting hard links. Do not edit the scaffold, run another migration or push concurrently. If interrupted, check tgcloud/schema.js.chess-original in the linked scaffold. Preserve both files and restore the original before retrying.
+
+Press Enter for preview only. If the plan shows 13 new tables and only expected new indexes, entering `CREATE 8895800324` authorizes a database write on the linked bot. The wrapper repeats the checks, compares the previews and invokes `migrate --local --safe`. The CLI computes its own final diff, so prevent concurrent changes. SCHEMA_READY means a final preview found no difference. It does not prove that the tables are empty. On a partial migration, stop and review the schema before continuing. No push, webhook synchronization, private data import or messaging is included.
+
 ## Behavior to verify before and during the approved cutover
 
 - Open the Mini App on two Telegram accounts. Check authentication, friend requests, invitations, casual and rated queues, moves, clocks, draws, checkmate, spectator consent, rematch, PGN and local play. Confirm that the board, audio and offline assets load on mobile.

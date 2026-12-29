@@ -13,7 +13,7 @@ const directory=p=>{
   const stat=fs.lstatSync(p,{throwIfNoEntry:false});
   if(!stat?.isDirectory()||stat.isSymbolicLink())stop('Не найдена обычная папка '+p);
 };
-function cliCommand(linked){
+export function cliCommand(linked){
   const cli=[root,linked].map(p=>path.join(p,'node_modules','@tgcloud','cli'))
     .find(p=>fs.existsSync(path.join(p,'package.json'))&&JSON.parse(fs.readFileSync(path.join(p,'package.json'),'utf8')).version==='0.3.0');
   if(!cli)stop('Нужна версия CLI из проекта. Выполни npm.cmd ci --ignore-scripts и повтори проверку.');
