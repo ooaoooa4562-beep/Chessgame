@@ -13,3 +13,4 @@ export default async function (_input, ctx) {
     language: user.language_code || 'ru',
   };
 }
+

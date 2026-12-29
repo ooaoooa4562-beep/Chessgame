@@ -1,0 +1,5 @@
+{
+  // Stage only. Build output is copied from the existing Chessgame UI.
+  "static": { "source": "dist" },
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json"
+}
