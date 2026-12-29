@@ -22,7 +22,7 @@ export default async function (message) {
     // Never silently re-subscribe a person who explicitly opted out.
     await db.insert(subscribers)
       .values({ chatId, enabled: true })
-      .onConflictDoNothing()
+      .onConflictDoNothing({ target: subscribers.chatId })
       .run();
     await api.sendMessage({
       chat_id: chatId,
