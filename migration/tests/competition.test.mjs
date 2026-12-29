@@ -1,0 +1,57 @@
+import './register.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const {default:call}=await import('../tgcloud/endpoints/chess.js');
+const {thisWeek,monday}=await import('../tgcloud/lib/competition.js');
+const api=(id,path,data={},query={})=>call({path,data,query},{initData:{user:{id,first_name:'P'+id}}});
+const find=(id,seconds=300)=>api(id,'new',{mode:'match',seconds,rated:true});
+test('rated matchmaking, Elo, league, medals and idempotent settlement',async()=>{
+  const a=await find(1),b=await find(2);
+  assert.equal(a.id,b.id);assert.equal(b.rated,true);
+  const path='room/'+a.id;
+  await assert.rejects(api(1,path+'/watch',{allow:true}));
+  for(const [ply,move] of ['f2f3','e7e5','g2g4'].entries())await api(1+ply%2,path+'/move',{ply,move});
+  const last=()=>api(2,path+'/move',{ply:3,move:'d8h4'});
+  const race=await Promise.allSettled([last(),last()]);
+  assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+  const r=await api(2,path);
+  assert.equal(r.people.black.delta,16);assert.equal(r.people.white.rating,784);
+  assert.equal((await api(2,'ratings')).history.length,1);
+  assert.equal((await api(2,'dashboard')).rating,816);
+  assert.equal((await api(2,'leagues')).points,3);
+  assert.equal((await api(2,'leagues')).rank,1);
+  assert.equal((await api(1,'leagues')).rank,null);
+  assert.equal((await api(1,'leaders')).items[0].name,'P2');
+  assert.equal((await api(1,'leaders',{}, {friends:'1'})).items.length,1);
+  assert.ok((await api(2,'profile')).achievements.some(x=>x.id==='first_mate'&&x.unlocked));
+  await api(1,path+'/rematch',{action:'offer'});
+  const rem=await api(2,path+'/rematch',{action:'accept'});
+  assert.equal((await api(1,'room/'+rem.rematch_room)).rated,false);
+  assert.equal((await api(2,'ratings')).history.length,1);
+});
+test('one rated seat per player across controls, no Elo for instant resignations',async()=>{
+  const [a,b]=await Promise.all([find(3,60),find(3,600)]);
+  assert.equal(a.id,b.id);
+  const c=await api(5,'new',{mode:'match',seconds:a.seconds});
+  assert.notEqual(c.id,a.id);
+  assert.equal((await find(4,a.seconds)).id,a.id);
+  await api(4,'room/'+a.id+'/resign');
+  assert.equal((await api(3,'ratings')).history.length,0);
+});
+test('draw scores one point each and preserves other categories',async()=>{
+  const a=await find(1,600);await find(2,600);
+  const path='room/'+a.id;
+  await api(1,path+'/move',{ply:0,move:'e2e4'});await api(2,path+'/move',{ply:1,move:'e7e5'});
+  await api(1,path+'/draw',{action:'offer'});await api(2,path+'/draw',{action:'accept'});
+  assert.equal((await api(2,'ratings')).ratings.blitz,816);
+  assert.equal((await api(2,'ratings')).ratings.rapid,800);
+  assert.equal((await api(2,'leagues')).points,4);
+  assert.equal((await api(1,'leagues')).points,1);
+});
+test('weekly promotion uses UTC Monday and no demotion during absences',()=>{
+  const week=Date.parse('2026-12-28T00:00:00Z');
+  assert.equal(monday(week+1),week);
+  const next=thisWeek({week,tier:0,points:12},week+7*86400000);
+  assert.equal(next.tier,1);assert.equal(next.points,0);
+  assert.equal(thisWeek(next,week+42*86400000).tier,1);
+});

@@ -71,8 +71,10 @@ app=app.slice(0,start)+`  if (!tg?.Serverless?.call) throw Error("Открой C
 app=replaceExactly(app,'  if (!navigator.onLine || !id || socket || Date.now() < socketRetry || !window.WebSocket) return;','  // TGCloud has no documented WebSocket API; existing polling continues.\n  return;');
 app=replaceExactly(app,'if (offlineShell || !navigator.onLine) {\n      localHome();','if (offlineShell || !navigator.onLine || !tg?.initData) {\n      localHome();');
 app=replaceExactly(app,'    account = j;','    account = j;\n    document.body.dataset.bot = j.bot_username || "";');
-app=replaceExactly(app,'    ownerReady = !!j.admin;','    // Preview disables features not yet migrated rather than simulating them.\n    $("ratingOption").hidden = true; $("rated").checked = false; $("rated").disabled = true;\n    document.querySelectorAll(\'[data-mode="bot"],#quickBot,#unrealStart,#leagueLink,#botOptions\').forEach(el => {el.hidden=true;el.disabled=true;});\n    ownerReady = !!j.admin;');
-app=replaceExactly(app,'    $("analysisStatus").closest(".panel").hidden = !!state.device;','    $("analysisStatus").closest(".panel").hidden = true;');
+html=html.replaceAll('Stockfish','Chess JS');
+app=app.replaceAll('Stockfish','Chess JS');
+const studio=path.join(dist,'static/nex/studio.js');
+if(fs.existsSync(studio))fs.writeFileSync(studio,read('game/static/nex/studio.js').replaceAll('Stockfish','Chess JS'));
 fs.writeFileSync(path.join(dist,'static/nex/app.js'),app);
 fs.writeFileSync(path.join(dist,'index.html'),html);
 fs.mkdirSync(path.join(dist,'offline'),{recursive:true});

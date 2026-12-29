@@ -1,6 +1,7 @@
 import {profileFor,newRoom,joinRoom,roomAction,ownRooms,active,watch,watchList,fail,OWNER} from '../lib/game.js';
 import {replay,uci} from '../lib/rules.js';
 import {dashboard,publicProfile,friends,friendship,puzzleList,puzzleAction,notificationStats} from '../lib/social.js';
+import {earned,ratings,leaders,leagues} from '../lib/competition.js';
 import {api} from 'sdk';
 import {startRun,runAction,records} from '../lib/challenges.js';
 
@@ -10,7 +11,7 @@ export default async function(input,ctx){
   if(typeof data!=='object'||Array.isArray(data))fail('Invalid request');
   if(path==='auth'){
     const b=replay([]).b,me=await api.getMe();
-    return {name:p.name,avatar:p.avatar,telegram:true,admin:false,earned:[],audio_scope:p.code,bot_username:me.username||'',
+    return {name:p.name,avatar:p.avatar,telegram:true,admin:false,earned:await earned(p.player),audio_scope:p.code,bot_username:me.username||'',
       opening:{fen:b.fen(),legal:b.moves({verbose:true}).map(uci)},migration:true};
   }
   if(path==='new')return newRoom(p,data);
@@ -19,6 +20,9 @@ export default async function(input,ctx){
   if(path==='history')return {games:(await ownRooms(p.player)).map(r=>({id:r.id,white:r.white_name,black:r.black_name,
     mode:r.mode,result:r.result,plies:r.line.length,assisted:false,grandmaster:false}))};
   if(path==='dashboard')return dashboard(p);
+  if(path==='ratings')return ratings(p.player);
+  if(path==='leaders')return leaders(p.player,input.query);
+  if(path==='leagues')return leagues(p.player);
   if(path==='profile')return publicProfile(p);
   if(path==='friends')return friends(p);
   if(path==='friends/request')return friendship(p,'','request',data);
@@ -29,6 +33,9 @@ export default async function(input,ctx){
   if(path==='admin/notifications')return notificationStats(p);
   if(path.startsWith('admin/')&&p.player!==OWNER)fail('Нет доступа','FORBIDDEN');
   const parts=path.split('/');
+  if(parts[0]==='room'&&parts.length===4&&['analysis/move','analysis/deep','retry/move'].includes(parts.slice(2).join('/')))
+    return roomAction(p,parts[1],parts.slice(2).join('/'),data);
+  if(parts[0]==='room'&&parts[2]==='retry'&&parts.length===3)return roomAction(p,parts[1],'retry',{ply:Number(input.query?.ply)});
   if(parts[0]==='room'&&parts.length>=2&&parts.length<=3)return roomAction(p,parts[1],parts[2]||'get',data);
   if(parts[0]==='challenges'&&parts.length>=2&&parts.length<=3)return runAction(p,parts[1],parts[2]||'get',data);
   if(parts[0]==='watch'&&parts.length===2)return watch(p,parts[1]);

@@ -1,3 +1,4 @@
+import {standing,tiers,thisWeek,medals} from './competition.js';
 import {db} from 'sdk';
 import {sql} from 'sdk/db';
 import {fail,validId,ownRooms,active,OWNER} from './game.js';
@@ -40,20 +41,28 @@ export async function friendship(p,id,action,input){
 const score=(r,uid)=>r.result==='1/2-1/2'?'draw':r.result===(r.white===uid?'1-0':'0-1')?'win':'loss';
 export async function publicProfile(p,own=true){
   if(!p)fail('Игрок не найден','NOT_FOUND');
-  const games=(await ownRooms(p.player)).filter(r=>r.line.length&&r.mode!=='local'&&['1-0','0-1','1/2-1/2'].includes(r.result));
+  const games=await db.all(sql`SELECT id,white,black,mode,result,rated,json_extract(state,'$.ending') AS ending,
+    json_extract(state,'$.white_name') AS white_name,json_extract(state,'$.black_name') AS black_name
+    FROM chess_rooms WHERE (white=${p.player} OR black=${p.player}) AND mode NOT IN ('local','demo')
+    AND result IN ('1-0','0-1','1/2-1/2') AND json_array_length(state,'$.line')>0
+    AND coalesce(json_extract(state,'$.assisted'),0)=0 ORDER BY json_extract(state,'$.finished_at') DESC,created DESC`);
   const wins=games.filter(r=>score(r,p.player)==='win').length,draws=games.filter(r=>score(r,p.player)==='draw').length;
   const counts={};for(const r of games)counts[r.mode]=(counts[r.mode]||0)+1;
   let streak=0;for(const r of games){if(score(r,p.player)!=='win')break;streak++}
   const {n:friendCount}=await db.get(sql`SELECT count(*) AS n FROM chess_friendships WHERE accepted=1 AND (a=${p.player} OR b=${p.player})`);
   const solved=(await solvedKeys(p)).size;
+  const rank=await standing(p.player),won=games.filter(r=>score(r,p.player)==='win');
+  const mates=won.filter(r=>r.ending==='checkmate').length;
+  const achievements=await medals(p.player,{games:games.length,wins,draws,friends:friendCount,puzzles:solved,
+    rating:rank.peak,mates,black:won.filter(r=>r.black===p.player).length,rated:won.filter(r=>r.rated).length});
   return {name:p.name,avatar:p.avatar,played:games.length,wins,draws,losses:games.length-wins-draws,streak,solved,
     favorite:Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0]||null,friends:friendCount,
     recent:own?games.slice(0,5).map(r=>({id:r.id,opponent:r.white===p.player?r.black_name:r.white_name,score:score(r,p.player)})):[],
-    achievements:[],ratings:{},...(own?{code:p.code,peak:'—',accuracy:null,analyzed:0,mates:games.filter(r=>r.ending==='checkmate'&&score(r,p.player)==='win').length}:{})};
+    achievements,ratings:rank.ratings,...(own?{code:p.code,peak:rank.peak,accuracy:null,analyzed:0,mates}:{})};
 }
 export async function dashboard(p){
   const s=await active(p),stats=await publicProfile(p);
-  return {active:s?{id:s.id,fen:s.fen,last:s.last,mode:s.mode,waiting:s.waiting}:null,rating:'—',tier:null,recent:stats.recent.map(x=>x.score),news:[]};
+  return {active:s?{id:s.id,fen:s.fen,last:s.last,mode:s.mode,waiting:s.waiting}:null,rating:stats.ratings.blitz,tier:tiers[thisWeek(await standing(p.player),Date.now()).tier],recent:stats.recent.map(x=>x.score),news:[]};
 }
 const daily=()=>puzzles[(Math.floor(Date.now()/86400000)+719163)%puzzles.length].id;
 export async function puzzleList(p){

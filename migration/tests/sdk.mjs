@@ -4,8 +4,9 @@ import {DatabaseSync} from 'node:sqlite';
 export const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(`
 CREATE TABLE chess_profiles(player TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, created INTEGER NOT NULL, blocked INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE chess_rooms(id TEXT PRIMARY KEY,white TEXT NOT NULL,black TEXT NOT NULL,mode TEXT NOT NULL,seconds INTEGER NOT NULL,increment INTEGER NOT NULL,created INTEGER NOT NULL,result TEXT NOT NULL,version INTEGER NOT NULL,state TEXT NOT NULL);
-CREATE UNIQUE INDEX chess_waiting_pool ON chess_rooms(seconds,increment) WHERE mode='match' AND black='' AND result='';
+CREATE TABLE chess_rooms(id TEXT PRIMARY KEY,white TEXT NOT NULL,black TEXT NOT NULL,mode TEXT NOT NULL,rated INTEGER NOT NULL DEFAULT 0,elo_seq INTEGER NOT NULL DEFAULT 0,seconds INTEGER NOT NULL,increment INTEGER NOT NULL,created INTEGER NOT NULL,result TEXT NOT NULL,version INTEGER NOT NULL,state TEXT NOT NULL);
+CREATE UNIQUE INDEX chess_elo_seq ON chess_rooms(elo_seq) WHERE elo_seq>0;
+CREATE UNIQUE INDEX chess_waiting_casual ON chess_rooms(seconds,increment) WHERE mode='match' AND rated=0 AND black='' AND result='';
 CREATE TABLE chess_friendships(id INTEGER PRIMARY KEY AUTOINCREMENT,a TEXT NOT NULL,b TEXT NOT NULL,sender TEXT NOT NULL,accepted INTEGER DEFAULT 0,UNIQUE(a,b));
 CREATE TABLE chess_solved(player TEXT,puzzle TEXT,created INTEGER,UNIQUE(player,puzzle));
 CREATE TABLE chess_runs(id TEXT PRIMARY KEY,player TEXT NOT NULL,mode TEXT NOT NULL,duration INTEGER NOT NULL,created INTEGER NOT NULL,finished INTEGER NOT NULL,score INTEGER NOT NULL,version INTEGER NOT NULL,state TEXT NOT NULL);
@@ -22,3 +23,5 @@ export const db={
 export class EndpointError extends Error{constructor(message,parameters){super(message);this.parameters=parameters}}
 export const sent=[];
 export const api={async getMe(){return {username:'test_chess_bot'}},async sendMessage(input){sent.push(input);return {message_id:sent.length}}};
+sqlite.exec('CREATE TABLE chess_medals(player TEXT,key TEXT,created INTEGER,UNIQUE(player,key))');
+sqlite.exec('CREATE TABLE chess_analysis(room TEXT,ply INTEGER,data TEXT,UNIQUE(room,ply))');

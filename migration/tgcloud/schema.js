@@ -21,6 +21,8 @@ export const rooms = table('chess_rooms', {
   white: text('white').notNull(),
   black: text('black').notNull().default(''),
   mode: text('mode').notNull(),
+  rated: integer('rated').notNull().default(0),
+  eloSeq: integer('elo_seq').notNull().default(0),
   seconds: integer('seconds').notNull(),
   increment: integer('increment').notNull(),
   created: integer('created').notNull(),
@@ -30,7 +32,10 @@ export const rooms = table('chess_rooms', {
 }, t => ({
   whiteIdx: index('chess_white_recent').on(t.white,t.created),
   blackIdx: index('chess_black_recent').on(t.black,t.created),
-  waiting: uniqueIndex('chess_waiting_pool').on(t.seconds,t.increment).where(sql`mode='match' AND black='' AND result=''`),
+  ledger: uniqueIndex('chess_elo_seq').on(t.eloSeq).where(sql`elo_seq>0`),
+  whiteElo: index('chess_white_elo').on(t.white,t.eloSeq),
+  blackElo: index('chess_black_elo').on(t.black,t.eloSeq),
+  waiting: uniqueIndex('chess_waiting_casual').on(t.seconds,t.increment).where(sql`mode='match' AND rated=0 AND black='' AND result=''`),
 }));
 export const friendships = table('chess_friendships', {
   id: integer('id').primaryKey({autoIncrement:true}),
@@ -47,3 +52,9 @@ export const runs = table('chess_runs', {
   finished:integer('finished').notNull().default(0),score:integer('score').notNull().default(0),
   version:integer('version').notNull().default(0),state:text('state').notNull(),
 },t=>({active:uniqueIndex('chess_one_active_run').on(t.player).where(sql`finished=0`)}));
+export const medals=table('chess_medals',{
+  player:text('player').notNull(),key:text('key').notNull(),created:integer('created').notNull(),
+},t=>({pair:unique('chess_medal_pair').on(t.player,t.key)}));
+export const analysis=table('chess_analysis',{
+  room:text('room').notNull(),ply:integer('ply').notNull(),data:text('data').notNull(),
+},t=>({pair:unique('chess_analysis_pair').on(t.room,t.ply)}));

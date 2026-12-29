@@ -42,8 +42,8 @@ test('friend game, race-safe join and move, spectator consent, history and PGN',
 test('simultaneous casual matchmaking converges to one room',async()=>{
  const [a,b]=await Promise.all([endpoint(21,'new',{mode:'match',seconds:123}),endpoint(22,'new',{mode:'match',seconds:123})]);
  assert.equal(a.id,b.id);assert.equal((await endpoint(21,'room/'+a.id)).waiting,false);
- await assert.rejects(endpoint(21,'new',{mode:'match',rated:true}),e=>code(e)==='NOT_MIGRATED');
- await assert.rejects(endpoint(21,'new',{mode:'bot'}),e=>code(e)==='NOT_MIGRATED');
+ await assert.rejects(endpoint(21,'new',{mode:'match',rated:true,seconds:0}),e=>code(e)==='FORBIDDEN');
+ await assert.rejects(endpoint(21,'new',{mode:'bot',difficulty:199}),e=>code(e)==='INVALID');
 });
 test('checkmate, castling, en passant, promotion and repetition',async()=>{
  const r=await endpoint(31,'new',{mode:'local',seconds:0});
@@ -109,4 +109,20 @@ test('subscriber opt-out survives /start, block and unblock; broadcasts disabled
  await member({chat:{id:81,type:'private'},new_chat_member:{status:'member'}});assert.equal(row().blocked,0);assert.equal(row().enabled,0);
  const before=sent.length;await message(update('/broadcast hello'));assert.equal(sent.length,before+1);assert.equal(sent.at(-1).chat_id,81);
  await message(update('/subscribe'));assert.equal(row().enabled,1);
+});
+test('bot opens as white, replies, swaps on rematch and protects analysis',async()=>{
+ const a=await endpoint(200,'new',{mode:'bot',color:'black',difficulty:50});
+ const path='room/'+a.id;
+ assert.equal(a.color,'black');assert.equal(a.moves.length,1);
+ const b=await endpoint(200,path+'/move',{move:a.legal[0],ply:1});
+ assert.equal(b.moves.length,3);assert.equal(b.can_move,true);
+ await assert.rejects(endpoint(200,path+'/analysis/deep',{ply:1}));
+ await endpoint(200,path+'/resign');
+ const item=await endpoint(200,path+'/analysis/deep',{ply:1});
+ assert.equal(item.deep,true);assert.equal((await endpoint(200,path+'/analysis')).items.length,1);
+ await assert.rejects(endpoint(201,path+'/analysis/move',{ply:1}));
+ const retry=await endpoint(200,path+'/retry/move',{ply:1,move:item.best_uci});
+ assert.ok(retry.correct);
+ const rem=await endpoint(200,path+'/rematch',{action:'offer'});
+ assert.equal((await endpoint(200,'room/'+rem.rematch_room)).color,'white');
 });

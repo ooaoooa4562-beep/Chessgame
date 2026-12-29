@@ -80,14 +80,17 @@ export function snapshot(r,uid,now=Date.now(),spectator=false){
   const legal=can_move?b.moves({verbose:true}):[];
   return {id:r.id,fen:b.fen(),turn:side(b),color:spectator?'':color,
     white:r.white_name,black:r.black_name,waiting:!r.black,mode:r.mode,
-    level:3,difficulty:null,unreal:false,bot_goal:'',legal:legal.map(uci),
+    level:r.difficulty||3,difficulty:r.difficulty??null,unreal:r.difficulty===200,bot_goal:'',legal:legal.map(uci),
     captures:legal.filter(m=>m.captured).map(uci),frames:frames.slice(1).slice(-2),
     can_move,claim_draw:can_move&&!!claim(b),moves:frames.slice(1).map(f=>f.san),captured,
     last:r.line.at(-1)||'',check:b.inCheck(),result:r.result,ending:r.ending,
     coach_allowed:false,assisted:false,grandmaster:false,coach_invite:false,
     watch_allowed:!spectator&&!!r['watch_'+color],watch_public:!!(r.watch_white&&r.watch_black),
-    ...clocks(r,b,now),seconds:r.seconds,increment:r.increment,rated:false,
-    category:category(r.seconds,r.increment),people:{},duration_ms:r.finished_at!==null&&r.began_at!==null?r.finished_at-r.began_at:null,
+    ...clocks(r,b,now),seconds:r.seconds,increment:r.increment,rated:!!r.rated,
+    category:category(r.seconds,r.increment),people:Object.fromEntries(['white','black'].filter(k=>r[k]&&r.rated).map(k=>{
+      const change=r.ledger?.[k];
+      return [k,{avatar:'',rating:change?.after??r.initial[k],delta:change?change.after-change.before:null}];
+    })),duration_ms:r.finished_at!==null&&r.began_at!==null?r.finished_at-r.began_at:null,
     draw_offer:!spectator&&r.draw_by&&!r.result?(r.draw_by===uid?'mine':'incoming'):'',
     rematch_offer:!spectator&&r.rematch_by&&!r.rematch_room?(r.rematch_by===uid?'mine':'incoming'):'',
     rematch_room:spectator?'':r.rematch_room};
