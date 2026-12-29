@@ -33,11 +33,14 @@ After making a backup of the local TGCloud scaffold and verifying that **the bot
 cd Chess_gameebot
 npx.cmd tgcloud status
 npx.cmd tgcloud push
-npx.cmd tgcloud migrate --dry-run
+npx.cmd tgcloud status
 ```
 
-Read the migration dry-run and only run `npx.cmd tgcloud migrate` if you intend to create the *new empty subscribers table*. Remember that `push` replaces the cloud module set with what is in the current scaffold and may remove other deployed modules. **Do not perform this on the live production bot yet.**
+Review pending schema changes and only run `npx.cmd tgcloud migrate` if you intend to create the *new empty subscribers table*. Remember that `push` replaces the cloud module set with what is in the current scaffold and may remove other deployed modules. **Do not perform this on the live production bot yet.**
 
 Before serving anyone or enabling broadcasting, import existing opt-outs and finish the rest of the API. The current starter is not a complete Chessgame migration.
 
 Official API: https://core.telegram.org/bots/serverless/
+
+## SDK reference review (29 December 2026)
+The supplied SDK reference confirms handler payloads, verified endpoint context, schema types, explicit conflict targets and async query methods. Push does not apply schema changes; migrate does. Foreign keys are unsupported. No database transaction API or WebSocket API is documented; use conditional writes and verify concurrency before porting gameplay. Background tasks run at most once without automatic retries, so persist delivery progress and reconcile interrupted batches. CLI dry-run flag is not established by the supplied reference. Runtime testing remains pending.
