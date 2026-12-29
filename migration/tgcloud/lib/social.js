@@ -85,7 +85,7 @@ export async function puzzleAction(p,id,verb,input){
 }
 export async function notificationStats(p){
   if(p.player!==OWNER)fail('Нет доступа','FORBIDDEN');
-  const totals=await db.get(sql`SELECT count(*) AS total,coalesce(sum(enabled=1 AND blocked=0),0) AS subscribed,
+  const totals=await db.get(sql`SELECT (SELECT count(DISTINCT chat) FROM chess_deliveries WHERE status='failed') AS failed,count(*) AS total,coalesce(sum(enabled=1 AND blocked=0),0) AS subscribed,
     coalesce(sum(enabled=0),0) AS unsubscribed,coalesce(sum(blocked=1),0) AS blocked FROM chess_subscribers`);
   return totals;
 }

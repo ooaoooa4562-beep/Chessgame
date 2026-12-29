@@ -16,12 +16,19 @@ CREATE TABLE chess_subscribers(chat_id INTEGER PRIMARY KEY,enabled INTEGER,name 
 export function sql(parts,...values){return {query:parts.join('?'),values};}
 const statement=q=>sqlite.prepare(q.query);
 export const db={
- async get(q){return statement(q).get(...q.values)||null},
- async all(q){return statement(q).all(...q.values)},
- async run(q){const r=statement(q).run(...q.values);return {rowsAffected:Number(r.changes)}},
+ async get(q,args){if(typeof q==='string')return sqlite.prepare(q).get(args);return statement(q).get(...q.values)||null},
+ async all(q,args){if(typeof q==='string')return sqlite.prepare(q).all(args);return statement(q).all(...q.values)},
+ async run(q){if(/ RETURNING /i.test(q.query)){const rows=statement(q).all(...q.values);return {rows,rowsAffected:rows.length}}const r=statement(q).run(...q.values);return {rowsAffected:Number(r.changes)}},
 };
 export class EndpointError extends Error{constructor(message,parameters){super(message);this.parameters=parameters}}
 export const sent=[];
 export const api={async getMe(){return {username:'test_chess_bot'}},async sendMessage(input){sent.push(input);return {message_id:sent.length}}};
 sqlite.exec('CREATE TABLE chess_medals(player TEXT,key TEXT,created INTEGER,UNIQUE(player,key))');
 sqlite.exec('CREATE TABLE chess_analysis(room TEXT,ply INTEGER,data TEXT,UNIQUE(room,ply))');
+sqlite.exec(`
+ CREATE TABLE chess_events(id INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT,kind TEXT,target TEXT,detail TEXT,created INTEGER);
+ CREATE TABLE chess_broadcasts(id INTEGER PRIMARY KEY,body TEXT,created INTEGER,status TEXT);
+ CREATE TABLE chess_deliveries(campaign INTEGER,chat INTEGER,status TEXT,updated INTEGER,detail TEXT,UNIQUE(campaign,chat));
+`);
+export const queued=[];
+export const tasks={async enqueue(name,input,options){queued.push({name,input,options})}};

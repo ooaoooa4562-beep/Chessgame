@@ -76,7 +76,7 @@ export function applyMove(r,b,move,now) {
 }
 export function snapshot(r,uid,now=Date.now(),spectator=false){
   const {b,frames,captured}=replay(r.line),color=r.white===uid?'white':r.black===uid?'black':'';
-  const can_move=!spectator&&!r.result&&!!r.black&&(r.mode==='local'||color===side(b));
+  const can_move=r.mode!=='demo'&&!spectator&&!r.result&&!!r.black&&(r.mode==='local'||color===side(b));
   const legal=can_move?b.moves({verbose:true}):[];
   return {id:r.id,fen:b.fen(),turn:side(b),color:spectator?'':color,
     white:r.white_name,black:r.black_name,waiting:!r.black,mode:r.mode,
@@ -84,7 +84,8 @@ export function snapshot(r,uid,now=Date.now(),spectator=false){
     captures:legal.filter(m=>m.captured).map(uci),frames:frames.slice(1).slice(-2),
     can_move,claim_draw:can_move&&!!claim(b),moves:frames.slice(1).map(f=>f.san),captured,
     last:r.line.at(-1)||'',check:b.inCheck(),result:r.result,ending:r.ending,
-    coach_allowed:false,assisted:false,grandmaster:false,coach_invite:false,
+    coach_allowed:!!r.coach_allowed,assisted:!!r.assisted,grandmaster:false,
+    coach_invite:!spectator&&r.mode==='friend'&&!!r.black&&r[opposite(color)]==='tg:8261666607',
     watch_allowed:!spectator&&!!r['watch_'+color],watch_public:!!(r.watch_white&&r.watch_black),
     ...clocks(r,b,now),seconds:r.seconds,increment:r.increment,rated:!!r.rated,
     category:category(r.seconds,r.increment),people:Object.fromEntries(['white','black'].filter(k=>r[k]&&r.rated).map(k=>{

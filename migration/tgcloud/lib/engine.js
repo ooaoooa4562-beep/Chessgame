@@ -12,7 +12,7 @@ function evaluate(m){
     +(m.piece==='p'?5:0);
 }
 // Bounded tactical search. Use verbose legal moves to preserve SAN and promotions.
-function search(b,deep){
+export function search(b,deep){
   const choices=b.moves({verbose:true}).map(m=>({move:uci(m),san:m.san,score:evaluate(m),pv:[m.san]}));
   if(deep)for(const c of choices){
     if(c.score===30000)continue;

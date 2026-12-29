@@ -1,4 +1,4 @@
-import {botTurn,review} from './engine.js';
+import {botTurn,review,search} from './engine.js';
 import {db,EndpointError} from 'sdk';
 import {sql} from 'sdk/db';
 import {standing,settle} from './competition.js';
@@ -138,7 +138,26 @@ export async function roomAction(p,id,verb,input={}){
       return {frames,pgn:b.pgn()};
     }
     if(['analysis','analysis/move','analysis/deep','retry','retry/move'].includes(verb))return review(r,verb,input,uid);
-    if(verb==='rematch'){
+    if(verb==='step'||verb==='hint'||verb==='win-test'){
+      if(uid!==OWNER||r.result||r.rated||!r.black)fail('Нет доступа','FORBIDDEN');
+      if(verb==='step'){
+        if(r.mode!=='demo'||input.ply!==r.line.length)fail('Демо изменилось','CONFLICT');
+        const move=search(b,Number(input.difficulty)>=40)[0];
+        applyMove(r,b,move.move,now);
+      }else if(verb==='win-test'){
+        if(r.mode!=='bot'||r.white!==uid||input.confirm!==true)fail('Нет доступа','FORBIDDEN');
+        r.assisted=true;finish(r,'1-0','demo',now);
+      }else{
+        if(input.ply!==r.line.length||r[side(b)]!==uid||!(r.mode==='bot'||r.mode==='friend'&&r.coach_allowed))fail('Нет согласия','FORBIDDEN');
+        const hint=search(b,true)[0];r.assisted=true;
+        if(!await cas(r))continue;
+        return {move:hint.move,san:hint.san,mate:hint.san.endsWith('#'),check:hint.san.endsWith('+')};
+      }
+    }else if(verb==='coach/consent'){
+      if(r.mode!=='friend'||!participant(r,OWNER)||uid===OWNER||r.result||typeof input.allowed!=='boolean')fail('Нет доступа','FORBIDDEN');
+      r.coach_allowed=input.allowed;
+    }else if(verb==='rematch'){
+      if(r.mode==='demo')fail('Демо недоступно');
       if(!r.result||r.result==='aborted')fail('Сначала завершите партию','CONFLICT');
       if(r.rematch_room){await ensureRematch(r);return snapshot(r,uid,now)}
       if((input.action==='offer'&&['local','bot'].includes(r.mode))||(input.action==='accept'&&r.rematch_by&&r.rematch_by!==uid)){
@@ -147,6 +166,7 @@ export async function roomAction(p,id,verb,input={}){
       else if((input.action==='decline'&&r.rematch_by&&r.rematch_by!==uid)||(input.action==='cancel'&&r.rematch_by===uid))r.rematch_by='';
       else fail('Предложение изменилось','CONFLICT');
     } else {
+      if(r.mode==='demo'&&verb!=='resign')fail('Демо недоступно');
       if(r.result)fail('Партия не активна','CONFLICT');
       if(verb==='resign'){
         Object.assign(r,clocks(r,b,now));
@@ -242,4 +262,12 @@ async function ratedMatch(p,seconds,increment){
     }
   }
   fail('Повтори поиск','CONFLICT');
+}
+
+export async function demo(p,input){
+  if(p.player!==OWNER)fail('Нет доступа','FORBIDDEN');
+  const r=makeRoom(await uuid(),{player:OWNER,name:'Chess JS · белые'},'demo',0,0,Date.now(),'engine','Chess JS · чёрные');
+  r.difficulty=Number.isInteger(input.difficulty)?input.difficulty:10;
+  if(!await insertRoom(r))fail('Повтори попытку','CONFLICT');
+  return snapshot(r,p.player);
 }

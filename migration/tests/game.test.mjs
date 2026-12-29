@@ -97,7 +97,7 @@ test('challenge concurrency, locked hints, records and solved progress',async()=
  assert.equal((await endpoint(71,'challenges/records')).active,null);
  assert.equal((await endpoint(71,'challenges/records')).records.find(x=>x.mode===a.mode&&x.duration===a.duration).best,1);
 });
-test('subscriber opt-out survives /start, block and unblock; broadcasts disabled',async()=>{
+test('subscriber opt-out survives /start, block and unblock; unauthorized broadcasts rejected',async()=>{
  const {default:message}=await import('../tgcloud/handlers/message.js');
  const {default:member}=await import('../tgcloud/handlers/my_chat_member.js');
  const {sent}=await import('./sdk.mjs');

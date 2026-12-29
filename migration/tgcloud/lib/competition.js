@@ -113,8 +113,8 @@ export async function medals(uid,c){
   add('tournament','Пять рейтинговых побед',c.rated,5);add('finisher','Десять побед матом',c.mates,10);
   const existing=new Set(await earned(uid));
   const keys=rows.filter(x=>x.progress>=x.target&&!existing.has(x.id)).map(x=>x.id);
-  const added=keys.length?await db.all(sql`INSERT OR IGNORE INTO chess_medals(player,key,created)
-    SELECT ${uid},value,${Date.now()} FROM json_each(${JSON.stringify(keys)}) RETURNING key`):[];
+  const added=keys.length?(await db.run(sql`INSERT OR IGNORE INTO chess_medals(player,key,created)
+    SELECT ${uid},value,${Date.now()} FROM json_each(${JSON.stringify(keys)}) RETURNING key`)).rows:[];
   for(const x of rows){
     x.unlocked=existing.has(x.id)||x.progress>=x.target;
     x.newly_earned=added.some(k=>k.key===x.id);

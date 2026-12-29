@@ -33,9 +33,10 @@ export async function runAction(p,id,verb,input={}){
     const x=lookup.get(r.order[r.cursor]),b=new Chess(x.fen),m=b.moves({verbose:true}).find(m=>uci(m)===input.move);
     if(!m)fail('Недопустимый ход');
     const correct=uci(m)===x.solution;
+    const record=correct&&!await db.get(sql`SELECT id FROM chess_runs WHERE player=${p.player} AND mode=${r.mode} AND duration=${r.duration} AND score>${r.score} LIMIT 1`);
     if(correct){r.score++;r.solved.push(x.id)}else r.mistakes++;
     r.cursor++;r.finished=expired(r,Date.now());
-    if(await save(r))return {...payload(r),correct,record:false};
+    if(await save(r))return {...payload(r),correct,record};
   }
   fail('Задача уже изменилась','CONFLICT');
 }

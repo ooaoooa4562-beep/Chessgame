@@ -1,38 +1,32 @@
-# Chessgame → Telegram Serverless (draft)
+# Chessgame on Telegram Serverless
 
-This branch is a functional migration preview, **not a production replacement**. Render, Django, the existing database, and the main branch remain untouched.
+Draft implementation in migration/. The production Django and Render configuration stays in place.
 
-## Local checks (Windows PowerShell / VS Code)
+## Local verification in a clone of the migration branch
 
-Clone or fetch the migration branch, then at its repository root:
+Run from the repository root in PowerShell with Node 24 or newer.
 
 ```powershell
-git fetch origin
-git switch migration/telegram-serverless
-cd migration
-node --version
+git pull --ff-only
+Set-Location migration
 npm.cmd run build
 npm.cmd test
 ```
 
-Node.js 22.13+ is required. The build copies the existing Mini App assets, renders the former Django template, creates a 50-puzzle catalog, and generates the server-side chess.js dependency from the repository's licensed copy. Do not commit generated files. The project is based on the supplied TGCloud SDK, AGENTS.md and static configuration; it contains no bot tokens.
+Build first. The build uses the original templates, static assets, licensed chess.js and the deterministic 50-puzzle generator. Generated files and local CLI state are ignored. The tests use Node SQLite and doubles for the TGCloud SDK, Bot API and task queue. The build test exercises CRLF input and the generated Mini App RPC adapter. It does not simulate an entire Telegram WebView or validate a real cloud schema migration.
 
-## Implemented in the preview
+## Behavior to verify on an isolated test bot
 
-- Platform-verified Telegram identity via endpoint context (not client-supplied identity).
-- SQLite schema and server-authoritative legal moves; optimistic version checks, casual matching and friend rooms, clocks, rematches, PGN and consent-gated spectators.
-- Profiles, friendships, daily puzzles, Rush and Survival challenge sessions.
-- Bot commands /start, /subscribe, /unsubscribe, /notifications and known-user block/unblock updates.
-- Existing Mini App layout/assets with the Serverless RPC adapter and HTTP-style polling rather than WebSocket; offline local play retained.
+- Open the Mini App on two Telegram accounts. Check authentication, friend requests, invitations, casual and rated queues, moves, clocks, draws, checkmate, spectator consent, rematch, PGN and local play. Confirm that the board, audio and offline assets load on mobile.
+- Ratings start at 800 per category. A rated pair must be within 200 points. The version-checked terminal room write persists both players' rating and league snapshots. Verify no second settlement on repeated requests. Rematches are unrated. Check weekly rollover, leaderboards, medals, puzzles, Rush and Survival.
+- Chess JS is a small one/two-ply tactical evaluator. It supports computer play, review, retries, consent-based coaching and demo play. It cannot reproduce native Stockfish depth, level strength or analysis accuracy. The visual design uses the existing templates with an updated engine label.
+- Admin routes require the verified owner. Review reports, CSV, moderation and audit entries. The Telegram diagnostic checks API connectivity only. It does not change webhooks.
+- Use test accounts only. /broadcast TEXT creates a draft and /broadcast_confirm ID starts queued text delivery. /cancelbroadcast ID stops subsequent batches. Check opt-outs, blocks, errors, retries and reports. A worker interruption can leave a delivery in sending. Inspect uncertain deliveries before any manual retry.
+- The supplied TGCloud CLI treats deployment and schema migration as separate operations. Deployment may refresh the webhook. Do not point a test deployment at the live bot. Check schema differences, especially the old waiting queue index, JSON functions, SQLite window functions, task limits and static file limits.
 
-Local tests use Node SQLite and an SDK contract double, not the actual hosted runtime. The build and frontend JS syntax were checked with source fixtures; full asset/device/browser and live Telegram tests remain pending.
+## Open production work
 
-## Remaining before production
-
-- Stockfish execution/analysis needs a runtime-compatible engine; native subprocesses cannot be assumed on TGCloud. Rated games, rating ledger, leagues, medals and complete admin features are not migrated.
-- Broadcast and notification history, scheduled delivery, complete subscriber status tracking, guest online sessions, live presence, payment/archive integration and full historical import are not migrated.
-- Existing Neon records, opt-outs, historical games and ratings must be exported read-only, backed up, mapped and reconciled on a separate test bot before any cutover. Do not silently replace the production database. Verify puzzle identity and progress parity.
-- Validate every Mini App navigation, static resource, audio, clocks and concurrency on a dedicated test bot. The preview intentionally disables some unsupported controls; other unmigrated routes return explicit errors.
-- Verify the actual CLI and SDK against an isolated test bot, including SQLite schema setup and static asset limits. No production push, webhook change, Render shutdown or merge is authorized by this preview.
-
-Keep PR #3 in draft until the above is completed and reviewed.
+- Live cloud runtime, real device and full asset checks are pending. There is no production cutover in this PR.
+- The app polls instead of WebSocket presence. Guest online sessions, complete legacy admin actions, bulletin scheduling, historical payment/archive integration and exact engine parity are outstanding. Medal persistence is refreshed on profile reads. Larger databases need query and quota checks.
+- Inventory the actual Neon schema read-only, take a consistent backup, and reconcile users, friend codes, games, rating history, weekly points, medals, subscriber opt-outs and delivery history on staging. Do not enable sends against imported data until opt-outs and blocks match. The database transfer is pending.
+- Before cutover, record the current webhook and rollback plan, stop conflicting writes in a coordinated window, reconcile the final delta and test the new webhook. Keep Render and main unchanged until separately authorized.

@@ -71,6 +71,20 @@ app=app.slice(0,start)+`  if (!tg?.Serverless?.call) throw Error("Открой C
 app=replaceExactly(app,'  if (!navigator.onLine || !id || socket || Date.now() < socketRetry || !window.WebSocket) return;','  // TGCloud has no documented WebSocket API; existing polling continues.\n  return;');
 app=replaceExactly(app,'if (offlineShell || !navigator.onLine) {\n      localHome();','if (offlineShell || !navigator.onLine || !tg?.initData) {\n      localHome();');
 app=replaceExactly(app,'    account = j;','    account = j;\n    document.body.dataset.bot = j.bot_username || "";');
+html=html.replace('Переподключить Telegram','Проверить Telegram API');
+const csvStart=app.indexOf('      r = await fetch(',app.indexOf('$("adminExport").onclick'));
+const csvEnd=app.indexOf('      a = node("a");',csvStart);
+if(csvStart<0||csvEnd<0)throw Error('Admin export block missing');
+app=app.slice(0,csvStart)+String.raw`      report = await api("admin/export/" + key + "?offset=" + adminOffset + "&q=" + encodeURIComponent($("adminSearch").value));
+    const quote = value => {
+      const raw=String(value ?? "");
+      const safe=/^[\s]*[=+@-]/.test(raw) ? "'"+raw : raw;
+      return '"' + safe.replaceAll('"','""') + '"';
+    };
+    const csv=[report.fields,...report.items.map(row=>report.fields.map(field=>row[field]))]
+      .map(row=>row.map(quote).join(",")).join("\r\n");
+    const url=URL.createObjectURL(new Blob(["\ufeff",csv],{type:"text/csv;charset=utf-8"})),
+`+app.slice(csvEnd);
 html=html.replaceAll('Stockfish','Chess JS');
 app=app.replaceAll('Stockfish','Chess JS');
 const studio=path.join(dist,'static/nex/studio.js');
