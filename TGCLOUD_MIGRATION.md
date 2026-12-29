@@ -15,7 +15,21 @@ npm.cmd test
 
 Build first. The build uses the original templates, static assets, licensed chess.js and the deterministic 50-puzzle generator. Generated files and local CLI state are ignored. The tests use Node SQLite and doubles for the TGCloud SDK, Bot API and task queue. The build test exercises CRLF input and the generated Mini App RPC adapter. It does not simulate an entire Telegram WebView or validate a real cloud schema migration.
 
-## Behavior to verify on an isolated test bot
+## Single-bot verification before cutover
+
+Use the existing linked scaffold. From the migration directory in PowerShell:
+
+```powershell
+npm.cmd run check-main
+```
+
+By default the command uses the linked project at D:\Chess_gameebot. For a different location use `npm.cmd run check-main -- "D:\path\to\linked-project"`. It accepts the pinned 0.3.0 CLI from the migration checkout or the linked scaffold. If missing, install the pinned CLI with `npm.cmd ci --ignore-scripts` in migration. The CLI uses its saved login. No tokens are needed in the command or in chat.
+
+The checker reads status, inspects the webhook without printing the URL and runs a temporary task through TGCloud. It confirms the bot ID via getMe, checks a forced mate, Elo and SQLite JSON/window functions on synthetic data. The task performs no database writes or messaging. The CLI sends the linked project's local JS modules for the run. Temporary code in tgcloud/tasks and tgcloud/lib is removed on normal completion or command failure. Do not run a concurrent push. If forcibly interrupted, inspect the linked folder for chessProbe files before any later deployment.
+
+A CHESS_CHECK_OK result covers only those checks. The command never pushes, syncs a webhook, applies schema changes or imports a private archive. Reconcile the latest Neon state and prepare rollback before switching traffic. The isolated importer and test-bot setup below are optional separate tools and are excluded from this single-bot path.
+
+## Behavior to verify before and during the approved cutover
 
 - Open the Mini App on two Telegram accounts. Check authentication, friend requests, invitations, casual and rated queues, moves, clocks, draws, checkmate, spectator consent, rematch, PGN and local play. Confirm that the board, audio and offline assets load on mobile.
 - Ratings start at 800 per category. A rated pair must be within 200 points. The version-checked terminal room write persists both players' rating and league snapshots. Verify no second settlement on repeated requests. Rematches are unrated. Check weekly rollover, leaderboards, medals, puzzles, Rush and Survival.
@@ -58,7 +72,7 @@ For a separately authorized test deployment, link the generated folder only to t
 
 No source snapshot is current indefinitely. Before a production cutover, close the write gap and compare current subscription, blocking, room, profile and game totals. Do not use a stale snapshot to resume deliveries.
 
-## Windows assistant for an empty test bot
+## Optional Windows assistant for an empty test bot
 
 Use a fresh Telegram test bot in BotFather. Run in the migration folder of a clean checkout of this branch. The setup uses the pinned official TGCloud CLI and a new folder under restore-stage/. A project linked in a containing directory will cause the assistant to stop.
 
