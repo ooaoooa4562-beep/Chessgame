@@ -4,7 +4,8 @@ import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url));
 const root=path.resolve(process.env.CHESS_SOURCE||path.join(here,'..'));
 const dist=path.join(here,'dist'),lib=path.join(here,'tgcloud/lib');
-const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+// Git can check out CRLF on Windows. Keep multiline matches independent of the checkout.
+const read=p=>fs.readFileSync(path.join(root,p),'utf8').replace(/\r\n?/g,'\n');
 const replaceExactly=(s,a,b)=>{if(!s.includes(a)||s.indexOf(a)!==s.lastIndexOf(a))throw Error('Source layout changed: '+a);return s.replace(a,b)};
 const asset=path.join(root,'game/static/nex');
 fs.mkdirSync(lib,{recursive:true});
@@ -51,8 +52,10 @@ html=replaceExactly(html,'{% if offline %}data-offline="1"{% endif %} data-csrf=
 if(/\{%|\{\{/.test(html))throw Error('Unrendered Django template');
 html=html.replace('<title>Chess</title>','<title>Chess · TGCloud preview</title>').replace('Play, solve daily chess puzzles and review your games with Stockfish.','Telegram Serverless test build.');
 let app=read('game/static/nex/app.js');
-const start=app.indexOf('  const opts = {',app.indexOf('async function api(path, data)')),end=app.indexOf('  try {\n    GameAudio.response(path, data, j);',start);
-if(start<0||end<0)throw Error('API adapter anchor missing');
+const apiStart=app.indexOf('async function api(path, data)');
+const start=app.indexOf('  const opts = {',apiStart);
+const end=app.indexOf('  try {\n    GameAudio.response(path, data, j);',start);
+if(apiStart<0||start<0||end<0)throw Error('game/static/nex/app.js: missing API adapter anchor in api(path, data)');
 app=app.slice(0,start)+`  if (!tg?.Serverless?.call) throw Error("Открой Chess в Telegram.");
   const started = performance.now();
   const j = await new Promise((resolve,reject) => {
