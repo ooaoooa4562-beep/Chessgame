@@ -71,3 +71,12 @@ export const deliveries=table('chess_deliveries',{
  campaign:integer('campaign').notNull(),chat:integer('chat').notNull(),status:text('status').notNull(),
  updated:integer('updated').notNull(),detail:text('detail').notNull(),
 },t=>({pair:unique('chess_delivery_pair').on(t.campaign,t.chat)}));
+
+// Read-only legacy records, never consulted by matchmaking or delivery workers.
+export const legacy = table('chess_legacy', {
+  key:text('key').primaryKey(), data:text('data').notNull(),
+});
+export const transfer = table('chess_transfer', {
+  id:integer('id').primaryKey(), manifest:text('manifest').notNull(),
+  cursor:integer('cursor').notNull(), complete:integer('complete').notNull(),
+});

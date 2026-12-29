@@ -18,7 +18,7 @@ const statement=q=>sqlite.prepare(q.query);
 export const db={
  async get(q,args){if(typeof q==='string')return sqlite.prepare(q).get(args);return statement(q).get(...q.values)||null},
  async all(q,args){if(typeof q==='string')return sqlite.prepare(q).all(args);return statement(q).all(...q.values)},
- async run(q){if(/ RETURNING /i.test(q.query)){const rows=statement(q).all(...q.values);return {rows,rowsAffected:rows.length}}const r=statement(q).run(...q.values);return {rowsAffected:Number(r.changes)}},
+ async run(q,args){if(typeof q==='string')return {rowsAffected:Number(sqlite.prepare(q).run(args).changes)};if(/ RETURNING /i.test(q.query)){const rows=statement(q).all(...q.values);return {rows,rowsAffected:rows.length}}const r=statement(q).run(...q.values);return {rowsAffected:Number(r.changes)}},
 };
 export class EndpointError extends Error{constructor(message,parameters){super(message);this.parameters=parameters}}
 export const sent=[];
@@ -32,3 +32,7 @@ sqlite.exec(`
 `);
 export const queued=[];
 export const tasks={async enqueue(name,input,options){queued.push({name,input,options})}};
+sqlite.exec(`
+ CREATE TABLE chess_legacy(key TEXT PRIMARY KEY,data TEXT NOT NULL);
+ CREATE TABLE chess_transfer(id INTEGER PRIMARY KEY,manifest TEXT NOT NULL,cursor INTEGER NOT NULL,complete INTEGER NOT NULL);
+`);

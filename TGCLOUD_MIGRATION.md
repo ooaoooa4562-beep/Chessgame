@@ -30,3 +30,30 @@ Build first. The build uses the original templates, static assets, licensed ches
 - The app polls instead of WebSocket presence. Guest online sessions, complete legacy admin actions, bulletin scheduling, historical payment/archive integration and exact engine parity are outstanding. Medal persistence is refreshed on profile reads. Larger databases need query and quota checks.
 - Inventory the actual Neon schema read-only, take a consistent backup, and reconcile users, friend codes, games, rating history, weekly points, medals, subscriber opt-outs and delivery history on staging. Do not enable sends against imported data until opt-outs and blocks match. The database transfer is pending.
 - Before cutover, record the current webhook and rollback plan, stop conflicting writes in a coordinated window, reconcile the final delta and test the new webhook. Keep Render and main unchanged until separately authorized.
+
+## Private data rehearsal
+
+Keep private JSON, ZIPs, database files and CLI credentials outside Git and static assets. Never paste the private files into a PR or an issue. The exported source is a selective, point-in-time dataset. It excludes Django sessions, tokens, message bodies, admin audit and avatar URLs.
+
+From migration/ after the build, replay a private source file into an in-memory SQLite database. Choose paths outside this repository and a fresh output folder. This command performs no network writes.
+
+```powershell
+node transfer/rehearse.mjs "D:\Private\source.chess-private.json" "D:\Private\verified"
+```
+
+The verifier checks legal UCI sequences, mate/stalemate, room links, player references, puzzles and opt-outs. Unfinished rooms are archived so clocks and queues cannot start on their own. Archived campaigns get negative internal IDs, with the UUID mapping in chess_legacy. Delivery failure and explicit blocking are different statuses. The source does not provide exact opt-out timestamps. Old guest records remain unlinked because session secrets are excluded. The converter stops if rating records, nonzero league state or pending mail require additional reconciliation.
+
+### Isolated restore project
+
+The regular build has no restore endpoint. To prepare a separate test app, run the following inside migration/ with the numeric bot ID of a **new test bot**. Use only its ID, never its token. The script refuses the original linked bot and an existing output folder.
+
+```powershell
+$testBotId = Read-Host "Numeric ID of a separate test bot"
+node transfer/stage.mjs $testBotId
+```
+
+This only builds restore-stage/ locally. It does not copy the private archive, credentials or game handlers. The endpoint requires Telegram-verified owner identity and checks the actual bot ID via getMe. Use an empty database on an isolated bot. The offline tests cover SQLite and mock SDK calls. Live TGCloud validation of schema, payload size, endpoint context and browser file selection is pending.
+
+For a separately authorized test deployment, link the generated folder only to that test bot and inspect CLI status before deployment. The platform may change the webhook on push. Apply the schema separately on the test bot. Open its Mini App as the owner and choose restore.chess-private.json from private storage. Do not use a production bot or a public file host. A retry must supply the identical file. Each chunk is checked against the destination. The importer requires an empty target on first use, refuses conflicting data, and seals a completed transfer. Keep the test bot private and remove the isolated restore endpoint after verification.
+
+No source snapshot is current indefinitely. Before a production cutover, close the write gap and compare current subscription, blocking, room, profile and game totals. Do not use a stale snapshot to resume deliveries.
